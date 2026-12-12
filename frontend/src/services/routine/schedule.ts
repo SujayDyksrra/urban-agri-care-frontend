@@ -23,8 +23,20 @@ export const formatTime = (minutes: number) => {
 export function tasksFromMarkdown(markdown: string): string[] {
   return markdown.split('\n')
     .map((line) => line.trim().match(/^(?:[-*•]|\d+[.)])\s+(.+)$/)?.[1] ?? '')
+    // A bullet that is only a bold label ("**Soil Prep**", "Climate Control:") is a section heading, not a step.
+    .filter((raw) => !/^(\*\*|__)[^*_]+(\*\*|__):?$/.test(raw.trim()))
     .map((text) => text.replace(/\*\*|__/g, '').trim())
-    .filter((text) => text.length > 3);
+    .filter((text) => text.length > 3 && !text.endsWith(':') && !isLabel(text));
+}
+
+/** Short Title Case text without a sentence ("Daily Checks", "Beneficial Microbes") reads as a heading. */
+const isLabel = (text: string) => { const words = text.split(/\s+/); return words.length <= 3 && words.every((w) => /^[A-Z0-9(]/.test(w)) && !/[.!?]$/.test(text); };
+
+/** Steps kept per kind: a week plan a person can follow (about three short moments a day), not every bullet. */
+const keepPerKind: Record<ScheduleSlot['kind'], number> = { water: 1, inspect: 1, treat: 2, prune: 1, general: 1 };
+export function pickTasks(tasks: string[]): string[] {
+  const used: Partial<Record<ScheduleSlot['kind'], number>> = {};
+  return tasks.filter((task) => { const kind = classifyTask(task); used[kind] = (used[kind] ?? 0) + 1; return used[kind]! <= keepPerKind[kind]; });
 }
 
 export function classifyTask(task: string): ScheduleSlot['kind'] {
@@ -63,7 +75,9 @@ export function generateSchedule(tasks: string[], routine: Routine, start: Date,
   const slots: ScheduleSlot[] = [];
   const first = new Date(start); first.setHours(0, 0, 0, 0);
   const offDays = Array.from({ length: days }, (_, i) => i).filter((i) => !routine.workDays.includes(new Date(first.getTime() + i * 86400000).getDay()));
-  tasks.forEach((task, taskIndex) => {
+  // Nothing is placed earlier today than now: a plan made at noon does not start with a missed 06:50 step.
+  const nowMinutes = start.getHours() * 60 + start.getMinutes();
+  pickTasks(tasks).forEach((task, taskIndex) => {
     const kind = classifyTask(task);
     const step = everyDays[kind];
     // Heavier work (treat/prune) is anchored on the first day off when one exists.
@@ -83,8 +97,24 @@ export function generateSchedule(tasks: string[], routine: Routine, start: Date,
       const usedMorning = preferred !== null && wantsMorning;
       const reason = !workDay ? reasons[kind].off : usedMorning || (!wantsMorning && times.evening === null) ? reasons[kind].morning : reasons[kind].evening;
       const iso = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+      if (dayIndex === 0 && time < nowMinutes) continue;
       if (!slots.some((slot) => slot.date === iso && slot.task === task)) slots.push({ id: `${iso}-${taskIndex}-${time}`, date: iso, time, task, reason, kind });
     }
   });
-  return slots.sort((a, b) => a.date.localeCompare(b.date) || a.time - b.time);
+  return limitPerDay(slots).sort((a, b) => a.date.localeCompare(b.date) || a.time - b.time);
+}
+
+/** At most this many steps on one day, so a day off does not collect every weekly task. */
+export const MAX_PER_DAY = 3;
+const priority: Record<ScheduleSlot['kind'], number> = { treat: 0, prune: 1, water: 2, inspect: 3, general: 4 };
+
+/** Keeps the most important steps of each day and moves steps that share a time 10 minutes apart. */
+function limitPerDay(slots: ScheduleSlot[]): ScheduleSlot[] {
+  const byDay = new Map<string, ScheduleSlot[]>();
+  slots.forEach((slot) => byDay.set(slot.date, [...(byDay.get(slot.date) ?? []), slot]));
+  return [...byDay.values()].flatMap((day) => {
+    const kept = [...day].sort((a, b) => priority[a.kind] - priority[b.kind] || a.time - b.time).slice(0, MAX_PER_DAY).sort((a, b) => a.time - b.time);
+    const used = new Set<number>();
+    return kept.map((slot) => { let time = slot.time; while (used.has(time)) time += 10; used.add(time); return time === slot.time ? slot : { ...slot, time, id: `${slot.date}-${slot.id}-${time}` }; });
+  });
 }

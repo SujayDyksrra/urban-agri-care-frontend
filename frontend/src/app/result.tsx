@@ -185,8 +185,8 @@ import { Animated, Pressable, StyleSheet, Switch, Text, View } from 'react-nativ
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import GuidanceMarkdown from '../components/GuidanceMarkdown';
 import PlantGrowthLoader from '../components/PlantGrowthLoader';
-import { Banner, Button, Card, Choice, Icon, Info, LeafArt, Page, Pill, RoundButton, ui, type IconName } from '../components/Ui';
-import { displayCondition, labelsFor, type LabelOption } from '../data/labels';
+import { Banner, Button, Card, Choice, Icon, Info, LeafArt, Page, Pill, RoundButton, ui, goHome, type IconName } from '../components/Ui';
+import { cropLabels, displayCondition, labelsFor, type LabelOption } from '../data/labels';
 import { hasConsent } from '../data/terms';
 import { applyCorrection, effective } from '../services/feedback/corrections';
 import { PopIn, Sheet, useToast } from '../components/Motion';
@@ -211,6 +211,8 @@ function ResultBody({ id, viewOnly }: { id: string; viewOnly: boolean }) {
   const diagnosis = stored ? effective(stored) : undefined;
   const [fixing, setFixing] = useState(false);
   const [pick, setPick] = useState<LabelOption | null>(null);
+  const [fixCrop, setFixCrop] = useState('');
+  const [condHeight, setCondHeight] = useState(0);
   const [share, setShare] = useState(false);
   // Turning sharing on first needs the Terms; the switch turns on by itself once the user agrees.
   const [wantShare, setWantShare] = useState(false);
@@ -256,10 +258,10 @@ function ResultBody({ id, viewOnly }: { id: string; viewOnly: boolean }) {
       if (!controller.signal.aborted) setErrors((old) => ({ ...old, [next]: cause instanceof ApiError ? `${cause.code}: ${cause.message}` : `Could not save guidance: ${String(cause)}` }));
     } finally { inFlight.current[next] = false; if (!controller.signal.aborted) setPending((old) => ({ ...old, [next]: false })); }
   };
-  if (!diagnosis) return <Page title="Model Result" back><Banner tone="error" text="Diagnosis not found. Return to Home." /><Button label="Home" icon="home" onPress={() => router.replace('/')} /></Page>;
+  if (!diagnosis) return <Page title="Model Result" back><Banner tone="error" text="Diagnosis not found. Return to Home." /><Button label="Home" icon="home" onPress={goHome} /></Page>;
   const facts: { icon: IconName; label: string; value: string }[] = [
     { icon: cropIcon(diagnosis.crop), label: 'Crop', value: diagnosis.crop },
-    ...(diagnosis.correction ? [{ icon: 'hardware-chip-outline' as IconName, label: 'Model said', value: displayCondition(stored?.condition ?? '') }] : diagnosis.confidence !== undefined ? [{ icon: 'analytics-outline' as IconName, label: diagnosis.isMock ? 'Confidence (mock)' : 'Confidence', value: `${Math.round(diagnosis.confidence * 100)}%` }] : []),
+    ...(diagnosis.correction ? [{ icon: 'hardware-chip-outline' as IconName, label: 'Model said', value: stored && stored.crop !== diagnosis.crop ? `${stored.crop} · ${displayCondition(stored.condition)}` : displayCondition(stored?.condition ?? '') }] : diagnosis.confidence !== undefined ? [{ icon: 'analytics-outline' as IconName, label: diagnosis.isMock ? 'Confidence (mock)' : 'Confidence', value: `${Math.round(diagnosis.confidence * 100)}%` }] : []),
   ];
   const tone = statusColors(diagnosis.status);
   const plans = data.plans.filter((item) => item.diagnosisId === id);
@@ -283,7 +285,7 @@ function ResultBody({ id, viewOnly }: { id: string; viewOnly: boolean }) {
       setSaveOpen(false); toast(`Saved to ${chosen.plant.name}`, 'leaf');
     } catch { setPlantErr('Could not save. Try again.'); }
   };
-  const openFix = () => { setFixing(true); setPick(null); setFixError(''); setShare(diagnosis.correction?.share ?? false); setWantShare(false); };
+  const openFix = () => { setFixing(true); setPick(null); setFixCrop(diagnosis.crop); setFixError(''); setShare(diagnosis.correction?.share ?? false); setWantShare(false); };
   const saveFix = async () => {
     if (!pick) return;
     const condition = displayCondition(pick.condition);
@@ -299,13 +301,13 @@ function ResultBody({ id, viewOnly }: { id: string; viewOnly: boolean }) {
     <View style={s.heroPill}><Pill label={diagnosis.status} tone={statusTone(diagnosis.status)} icon={diagnosis.status === 'Healthy' ? 'checkmark-circle-outline' : diagnosis.status === 'Unhealthy' ? 'alert-circle-outline' : 'help-circle-outline'} /></View>
   </View>}>
     <View style={s.sheet}>
-      <Text style={ui.serifTitle}>{displayCondition(diagnosis.condition)}</Text>
-      <View style={{ height: 14 }} />
-      <View style={s.facts}>{facts.map((fact) => <View key={fact.label} style={s.fact}><View style={[s.factIcon, { backgroundColor: tone.soft }]}><Icon name={fact.icon} size={17} color={tone.main} /></View><Text style={[s.factValue, fact.label === 'Status' && { color: tone.main }]} numberOfLines={1}>{fact.value}</Text><Text style={s.factLabel} numberOfLines={2}>{fact.label}</Text></View>)}</View>
-      <View style={s.fixRow}>
-        {diagnosis.correction ? <Pill label="Corrected by you" tone="neutral" icon="person-outline" /> : <View />}
+      <View style={s.titleRow}>
+        <Text style={[ui.serifTitle, { flex: 1 }]}>{displayCondition(diagnosis.condition)}</Text>
         <Pressable accessibilityRole="button" onPress={openFix} hitSlop={8} style={s.fixBtn}><Icon name='create-outline' size={15} color={theme.muted} /><Text style={s.fixText}>{diagnosis.correction ? 'Change' : 'Not right?'}</Text></Pressable>
       </View>
+      <View style={{ height: 14 }} />
+      <View style={s.facts}>{facts.map((fact) => <View key={fact.label} style={s.fact}><View style={[s.factIcon, { backgroundColor: tone.soft }]}><Icon name={fact.icon} size={17} color={tone.main} /></View><Text style={[s.factValue, fact.label === 'Status' && { color: tone.main }]} numberOfLines={1}>{fact.value}</Text><Text style={s.factLabel} numberOfLines={2}>{fact.label}</Text></View>)}</View>
+      {diagnosis.correction ? <View style={s.fixRow}><Pill label="Corrected by you" tone="neutral" icon="person-outline" /></View> : null}
     </View>
     <Sheet visible={guideOpen} onClose={() => setGuideOpen(false)} title={mode === 'advanced' ? 'Advanced care' : 'Quick care'}>
       {mode && pending[mode] ? <PlantGrowthLoader compact stepMs={380} label={mode === 'advanced' ? 'Preparing advanced guidance…' : 'Loading quick guidance…'} /> : null}
@@ -313,7 +315,16 @@ function ResultBody({ id, viewOnly }: { id: string; viewOnly: boolean }) {
       {mode && guidance && !pending[mode] && !errors[mode] ? <><GuidanceMarkdown markdown={guidance.markdown} /><View style={{ height: 12 }} /><PlantPicker plants={data.plants} name={plantName} selectedId={plantSel} error={plantErr} onChange={pickPlant} /><Button label="Start Care Plan" icon="clipboard-outline" color={tone.main} onPress={() => void startPlan()} /></> : null}
     </Sheet>
     <Sheet visible={fixing} onClose={() => setFixing(false)} title="What is it?">
-      <View style={[ui.rowWrap, { marginTop: 4 }]}>{labelsFor(diagnosis.crop).map((option) => <Choice key={option.label} label={displayCondition(option.condition)} active={pick?.label === option.label} onPress={() => setPick(option)} />)}</View>
+      <Text style={[ui.label, s.fixHeading]}>Plant</Text>
+      <View style={ui.rowWrap}>{Object.keys(cropLabels).map((crop) => <Choice key={crop} label={crop} icon={cropIcon(crop)} active={fixCrop === crop} onPress={() => { setFixCrop(crop); setPick(null); }} />)}</View>
+      <Text style={[ui.label, s.fixHeading]}>Condition</Text>
+      {/* Fixed height: as tall as the longest crop's list (measured off-screen), so the sheet does not jump when the crop changes. */}
+      <View>
+        <View style={[ui.rowWrap, { minHeight: condHeight }]}>{labelsFor(fixCrop || diagnosis.crop).map((option) => <Choice key={option.label} label={displayCondition(option.condition)} active={pick?.label === option.label} onPress={() => setPick(option)} />)}</View>
+        <View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={s.measure}>
+          {Object.keys(cropLabels).map((crop) => <View key={crop} style={[ui.rowWrap, s.measureRow]} onLayout={(e) => { const h = Math.ceil(e.nativeEvent.layout.height); setCondHeight((old) => Math.max(old, h)); }}>{labelsFor(crop).map((option) => <Choice key={option.label} label={displayCondition(option.condition)} active={false} onPress={() => {}} />)}</View>)}
+        </View>
+      </View>
       <View style={s.shareRow}><View style={{ flex: 1 }}><Text style={s.shareText}>Share photo to improve the model</Text><Pressable accessibilityRole="link" onPress={openTerms} hitSlop={6}><Text style={s.termsLink}>Terms</Text></Pressable></View><Switch value={shareOn} onValueChange={toggleShare} trackColor={{ true: theme.primary, false: theme.border }} thumbColor={theme.surface} /></View>
       {fixError ? <Banner tone="error" text={fixError} /> : null}
       <Button label="Save" icon="checkmark" disabled={!pick} onPress={() => void saveFix()} />
@@ -355,8 +366,12 @@ const s = StyleSheet.create({
   option: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 10, backgroundColor: theme.surface, borderColor: theme.surface, borderWidth: 1.5, borderRadius: theme.radius, marginBottom: 9, ...shadow },
   optionIcon: { width: 36, height: 36, borderRadius: 11, backgroundColor: theme.primarySoft, alignItems: 'center', justifyContent: 'center' },
   fixRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 18 },
-  fixBtn: { flexDirection: 'row', alignItems: 'center', gap: 5 },
+  titleRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
+  fixBtn: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingTop: 6 },
   fixText: { color: theme.muted, fontFamily: font.medium, fontSize: type.small },
+  fixHeading: { marginTop: 4, marginBottom: 8 },
+  measure: { position: 'absolute', left: 0, right: 0, top: 0, opacity: 0 },
+  measureRow: { position: 'absolute', left: 0, right: 0, top: 0 },
   shareRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, paddingVertical: 10, marginBottom: 6, borderTopWidth: 1, borderColor: theme.border },
   termsLink: { color: theme.primary, fontFamily: font.semibold, fontSize: type.small, marginTop: 2, textDecorationLine: 'underline' },
   shareText: { color: theme.text, fontFamily: font.regular, fontSize: type.body },

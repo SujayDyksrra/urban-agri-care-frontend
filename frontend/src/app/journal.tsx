@@ -66,7 +66,7 @@
 //       <View style={s.metaRow}><View style={s.metaItem}><Icon name="pulse-outline" size={15} color={theme.muted} /><Text style={s.meta}>{plural(diagnoses.length, 'diagnosis', 'diagnoses')}</Text></View><View style={s.metaItem}><Icon name="book-outline" size={15} color={theme.muted} /><Text style={s.meta}>{plural(entries.length, 'journal entry', 'journal entries')}</Text></View></View>
 //       <View style={{ height: 14 }} />
 //       <View style={s.chips}>
-//         <Chip icon="images-outline" label="Gallery" onPress={() => void addPhoto('library')} />
+//         <Chip icon="images-outline" label="Album" onPress={() => void addPhoto('library')} />
 //         <Chip icon="camera-outline" label="Camera" onPress={() => void addPhoto('camera')} />
 //         <Chip icon="git-compare-outline" label="Compare" onPress={() => router.push({ pathname: '/compare', params: { plantId } })} />
 //         <Chip icon="share-social-outline" label="Share" onPress={() => router.push({ pathname: '/share', params: { plantId } })} />
@@ -101,9 +101,9 @@
 // });
 
 import { useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Redirect, router, useLocalSearchParams } from 'expo-router';
-import { Banner, Button, Chip, Icon, Info, InputAction, LeafArt, Page, SectionTitle, ui, type IconName, Notice } from '../components/Ui';
+import { Banner, Button, Chip, Choice, Icon, Info, InputAction, LeafArt, Page, SectionTitle, ui, type IconName, Notice } from '../components/Ui';
 import PersistedPhoto from '../components/PersistedPhoto';
 import { useLocalStore } from '../services/storage/LocalStore';
 import { choosePhoto } from '../services/storage/photos';
@@ -112,6 +112,21 @@ import { font, shadow, theme, type, lineHeight } from '../theme';
 import { formatWhen, plural } from '../utils/dates';
 import { effective } from '../services/feedback/corrections';
 import { displayCondition } from '../data/labels';
+import { Dialog, Sheet, useToast } from '../components/Motion';
+import { syncSlotReminders } from '../services/reminders/local';
+import { goHome } from '../components/Ui';
+
+type TimelineFilter = 'all' | 'diagnosis' | 'photo' | 'observation' | 'note';
+const FILTERS: { key: TimelineFilter; label: string; icon: IconName }[] = [
+  { key: 'all', label: 'All', icon: 'list-outline' },
+  { key: 'diagnosis', label: 'Scans', icon: 'bug-outline' },
+  { key: 'photo', label: 'Photos', icon: 'camera-outline' },
+  { key: 'observation', label: 'Compare', icon: 'git-compare-outline' },
+  { key: 'note', label: 'Notes', icon: 'create-outline' },
+];
+type TimelineItem = { id: string; kind: JournalEntry['kind'] | 'diagnosis'; createdAt: string; text: string; photoUri?: string; photos?: string[]; otherPlantId?: string };
+/** The timeline shows the short version; the full text opens on tap. */
+const summary = (text: string) => text.replace(' (user observation, not a model conclusion)', '');
 
 export default function Journal() {
   const { plantId: routePlantId } = useLocalSearchParams<{ plantId?: string }>();
@@ -120,6 +135,11 @@ export default function Journal() {
   const [message, setMessage] = useState('');
   const [renaming, setRenaming] = useState(false);
   const [newName, setNewName] = useState('');
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [leaving, setLeaving] = useState(false);
+  const [openEntry, setOpenEntry] = useState<TimelineItem | null>(null);
+  const [filter, setFilter] = useState<TimelineFilter>('all');
+  const toast = useToast();
   const plantId = routePlantId ?? '';
   const plant = data.plants.find((item) => item.id === plantId);
   const entries = data.journal.filter((item) => item.plantId === plantId).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
@@ -145,26 +165,44 @@ export default function Journal() {
       await update((old) => ({ ...old, journal: [...old.journal, entry] })); setMessage('Photo copied and saved to this plant.');
     } catch (cause) { setMessage(`Photo was not saved: ${String(cause)}`); }
   };
-  const timeline = [
+  // Deleting a plant removes its plans (and their reminders) and journal; its scans stay in History, unlinked.
+  const removePlant = async () => {
+    if (!plant) return;
+    const plans = data.plans.filter((item) => item.plantId === plant.id);
+    await Promise.all(plans.map((item) => item.schedule?.notificationIds?.length ? syncSlotReminders(plant.name, [], false, item.schedule.notificationIds).catch(() => []) : Promise.resolve([])));
+    try {
+      await update((old) => ({ ...old, plants: old.plants.filter((item) => item.id !== plant.id), plans: old.plans.filter((item) => item.plantId !== plant.id), journal: old.journal.filter((item) => item.plantId !== plant.id), diagnoses: old.diagnoses.map((item) => item.plantId === plant.id ? { ...item, plantId: undefined } : item) }));
+      setConfirmDelete(false); toast(`${plant.name} deleted`, 'trash'); goHome(); router.push('/plants');
+    } catch { setConfirmDelete(false); setMessage('Plant was not deleted.'); }
+  };
+  const timeline: TimelineItem[] = [
     ...diagnoses.map((item) => ({ id: item.id, kind: 'diagnosis' as const, createdAt: item.createdAt, text: `Scan: ${displayCondition(item.condition)}`, photoUri: item.photoUri })),
     ...entries.filter((entry) => entry.kind !== 'task' || data.plans.some((plan) => plan.plantId === plantId && plan.tasks.some((task) => task.id === entry.taskId && task.done))),
   ].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  const shown = timeline.filter((item) => filter === 'all' || item.kind === filter || (filter === 'note' && item.kind === 'task'));
+  // A comparison can use another plant's photo: name that plant so it does not read as this plant's progress.
+  const ownerOf = (uri: string) => data.journal.find((e) => e.photoUri === uri)?.plantId ?? data.diagnoses.find((d) => d.photoUri === uri)?.plantId;
+  const otherPlant = (item: TimelineItem) => { const id = item.otherPlantId ?? item.photos?.map(ownerOf).find((owner) => owner && owner !== plantId); return id ? data.plants.find((p) => p.id === id)?.name ?? 'another plant' : undefined; };
+  const kinds = new Set<string>(timeline.map((item) => item.kind === 'task' ? 'note' : item.kind));
+  const filters = FILTERS.filter((f) => f.key === 'all' || kinds.has(f.key));
   const latestPhoto = entries.find((entry) => entry.photoUri)?.photoUri ?? diagnoses.find((item) => item.photoUri)?.photoUri;
   const kindIcon = (kind: string): IconName => ({ diagnosis: 'bug-outline', photo: 'camera-outline', task: 'checkmark-done-outline', observation: 'eye-outline', note: 'create-outline' } as Record<string, IconName>)[kind] ?? 'ellipse-outline';
   // The plant list now lives in the My Plants tab; this screen is always one plant's journal.
-  if (!plant) return <Redirect href="/plants" />;
+  // Right after a delete the plant is gone while the screen goes back: show nothing instead of redirecting.
+  if (!plant) return leaving ? null : <Redirect href="/plants" />;
   return <Page back hero={<View style={s.hero}>{latestPhoto ? <PersistedPhoto uri={latestPhoto} height={190} cover /> : <LeafArt size={130} />}</View>}>
     {storeError ? <Banner tone="error" text={storeError} /> : null}
     <View style={s.sheet}>
       {renaming ? <InputAction icon="pricetag-outline" placeholder="Plant nickname" value={newName} onChangeText={setNewName} action="Save" onAction={() => void rename()} /> : <View style={s.nameRow}>
         <Text style={[ui.serifTitle, { flex: 1 }]}>{plant.name}</Text>
         <Pressable accessibilityRole="button" accessibilityLabel="Rename plant" onPress={() => { setNewName(plant.name); setRenaming(true); }} hitSlop={8} style={s.editBtn}><Icon name="create-outline" size={18} color={theme.muted} /></Pressable>
+        <Pressable accessibilityRole="button" accessibilityLabel="Delete plant" onPress={() => setConfirmDelete(true)} hitSlop={8} style={s.editBtn}><Icon name="trash-outline" size={18} color={theme.danger} /></Pressable>
       </View>}
       <Text style={ui.italic}>{plant.crop}</Text>
       <View style={s.metaRow}><View style={s.metaItem}><Icon name="pulse-outline" size={15} color={theme.muted} /><Text style={s.meta}>{plural(diagnoses.length, 'diagnosis', 'diagnoses')}</Text></View><View style={s.metaItem}><Icon name="book-outline" size={15} color={theme.muted} /><Text style={s.meta}>{plural(entries.length, 'journal entry', 'journal entries')}</Text></View></View>
       <View style={{ height: 14 }} />
       <View style={s.chips}>
-        <Chip icon="images-outline" label="Gallery" onPress={() => void addPhoto('library')} />
+        <Chip icon="add-circle-outline" label="Add photo" onPress={() => void addPhoto('library')} />
         <Chip icon="camera-outline" label="Camera" onPress={() => void addPhoto('camera')} />
         <Chip icon="git-compare-outline" label="Compare" onPress={() => router.push({ pathname: '/compare', params: { plantId } })} />
         <Chip icon="share-social-outline" label="Share" onPress={() => router.push({ pathname: '/share', params: { plantId } })} />
@@ -173,10 +211,36 @@ export default function Journal() {
     <Notice message={message} onClear={() => setMessage('')} />
     <InputAction placeholder="Write a note" value={note} onChangeText={setNote} action="Save" onAction={() => void saveNote()} multiline />
     <SectionTitle title="Timeline" />
-    {timeline.length ? timeline.map((entry, index) => <View key={entry.id} style={s.tlRow}>
-      <View style={s.tlRail}><View style={s.tlDot}><Icon name={kindIcon(entry.kind)} size={14} color="#fff" /></View>{index < timeline.length - 1 ? <View style={s.tlLine} /> : null}</View>
-      <View style={s.tlCard}><Text style={s.tlDate}>{formatWhen(entry.createdAt)}</Text><Text style={s.text}>{entry.text}</Text>{entry.photoUri ? <View style={{ marginTop: 10 }}><PersistedPhoto uri={entry.photoUri} /></View> : null}</View>
+    {filters.length > 2 ? <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.filters}>
+      {filters.map((f) => <Choice key={f.key} label={f.label} icon={f.icon} active={filter === f.key} onPress={() => setFilter(f.key)} />)}
+    </ScrollView> : null}
+    {shown.length ? shown.map((entry, index) => <View key={entry.id} style={s.tlRow}>
+      <View style={s.tlRail}><View style={s.tlDot}><Icon name={kindIcon(entry.kind)} size={14} color="#fff" /></View>{index < shown.length - 1 ? <View style={s.tlLine} /> : null}</View>
+      <Pressable accessibilityRole="button" accessibilityLabel={`${formatWhen(entry.createdAt)}, ${summary(entry.text)}`} onPress={() => setOpenEntry(entry)} style={({ pressed }) => [s.tlCard, pressed && { opacity: 0.75 }]}>
+        <View style={s.tlBody}>
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Text style={s.tlDate}>{formatWhen(entry.createdAt)}</Text>
+            <Text style={s.text} numberOfLines={2}>{summary(entry.text)}</Text>
+            {otherPlant(entry) ? <Text style={s.vs} numberOfLines={1}>vs {otherPlant(entry)}</Text> : null}
+          </View>
+          {(entry.photos?.length ? entry.photos.slice(0, 2) : entry.photoUri ? [entry.photoUri] : []).map((uri, i) => <View key={`${uri}-${i}`} style={s.tlThumb}><PersistedPhoto uri={uri} height={52} cover /></View>)}
+          <Icon name="chevron-forward" size={15} color={theme.muted} />
+        </View>
+      </Pressable>
     </View>) : <Info>No entries yet.</Info>}
+    <Sheet visible={!!openEntry} onClose={() => setOpenEntry(null)} title={openEntry ? formatWhen(openEntry.createdAt) : ''}>
+      {openEntry ? <>
+        <Text style={s.detailText}>{openEntry.text}</Text>
+        {openEntry.photos?.length ? <View style={s.pairRow}>{openEntry.photos.slice(0, 2).map((uri, i) => <View key={`${uri}-${i}`} style={{ flex: 1 }}><PersistedPhoto uri={uri} height={200} cover /><Text style={s.pairLabel}>{i ? 'After' : 'Before'}</Text></View>)}</View>
+          : openEntry.photoUri ? <View style={{ marginTop: 12 }}><PersistedPhoto uri={openEntry.photoUri} height={280} /></View> : null}
+        {openEntry.kind === 'observation' && openEntry.photos?.length ? <Button label="Share" icon="share-social-outline" outline onPress={() => { const id = openEntry.id; setOpenEntry(null); router.push({ pathname: '/share', params: { plantId, observationId: id } }); }} /> : null}
+        {openEntry.kind === 'diagnosis' ? <Button label="Open Result" icon="document-text-outline" outline onPress={() => { const id = openEntry.id; setOpenEntry(null); router.push({ pathname: '/result', params: { id, view: '1' } }); }} /> : null}
+      </> : null}
+    </Sheet>
+    <Dialog visible={confirmDelete} onClose={() => setConfirmDelete(false)} icon="trash-outline" color={theme.danger} title={`Delete ${plant.name}?`} message="Its care plans, reminders and journal are removed. Scans stay in History." actions={[
+      { label: 'Delete', kind: 'danger', onPress: () => { setLeaving(true); void removePlant(); } },
+      { label: 'Cancel', kind: 'plain', onPress: () => setConfirmDelete(false) },
+    ]} />
     <Button small label="All photos" icon="images-outline" onPress={() => router.push('/gallery')} outline />
   </Page>;
 }
@@ -196,4 +260,12 @@ const s = StyleSheet.create({
   tlLine: { flex: 1, width: 2, backgroundColor: theme.border, marginTop: 4 },
   tlCard: { flex: 1, minWidth: 0, backgroundColor: theme.surface, borderRadius: 18, padding: 14, marginBottom: 12, ...shadow },
   tlDate: { color: theme.muted, fontFamily: font.regular, fontSize: type.small, marginBottom: 4 },
+  filters: { gap: 8, paddingBottom: 12 },
+  vs: { color: theme.muted, fontFamily: font.medium, fontSize: type.small, marginTop: 2 },
+  tlBody: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  tlThumb: { width: 52, borderRadius: 10, overflow: 'hidden' },
+  tlHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  pairRow: { flexDirection: 'row', gap: 8, marginTop: 10 },
+  pairLabel: { color: theme.muted, fontFamily: font.medium, fontSize: type.caption, textAlign: 'center', marginTop: 4 },
+  detailText: { fontFamily: font.regular, fontSize: type.body, color: theme.text, lineHeight: lineHeight(type.body), marginBottom: 4 },
 });
