@@ -109,7 +109,7 @@ import { useLocalStore } from '../services/storage/LocalStore';
 import { choosePhoto } from '../services/storage/photos';
 import type { JournalEntry, LocalData } from '../types/models';
 import { font, shadow, theme, type, lineHeight, themed } from '../theme';
-import { formatWhen, plural } from '../utils/dates';
+import { formatWhen } from '../utils/dates';
 import { effective } from '../services/feedback/corrections';
 import { displayCondition } from '../data/labels';
 import { Dialog, Sheet, useToast } from '../components/Motion';
@@ -119,6 +119,7 @@ import { plantScanIds, removeJournalEntry, removePlantData } from '../services/s
 import { deleteFileIfUnused } from '../services/storage/photoLibrary';
 import { useDeleteScan, useUndoableDelete } from '../services/storage/useUndoableDelete';
 import { useThemeVersion } from '../useThemeVersion';
+import { t } from '../i18n';
 import { exportPlantReport } from '../services/report/export';
 import HealthRing, { bandColour } from '../components/HealthRing';
 import { RecoveryCard } from '../components/InsightCards';
@@ -179,7 +180,7 @@ export default function Journal() {
       if (!uri) return;
       const entry: JournalEntry = { id: `photo-${Date.now()}`, plantId, kind: 'photo', text: 'Photo added', photoUri: uri, createdAt: new Date().toISOString() };
       await update((old) => ({ ...old, journal: [...old.journal, entry] })); setMessage('Photo copied and saved to this plant.');
-    } catch (cause) { setMessage(`Photo was not saved: ${String(cause)}`); }
+    } catch { setMessage('Photo not saved. Try again.'); }
   };
   // Deleting a plant removes its scans (History and Gallery), plans (and their reminders) and journal.
   const removePlant = async () => {
@@ -214,7 +215,7 @@ export default function Journal() {
     if (!plant || exporting) return;
     setExporting(true);
     try { await exportPlantReport(data, plant.id, plant.name); }
-    catch (cause) { console.warn('[report] PDF failed:', cause); setMessage('The PDF report could not be made. Try again.'); }
+    catch (cause) { console.log('[report] PDF failed:', cause instanceof Error ? cause.message : cause); toast(t('PDF failed. Try again.'), 'alert-circle'); }
     finally { setExporting(false); }
   };
   /** Completed-task entries follow the care plan's checkboxes, so they are undone there instead. */
@@ -242,8 +243,8 @@ export default function Journal() {
         <Pressable accessibilityRole="button" accessibilityLabel="Rename plant" onPress={() => { setNewName(plant.name); setRenaming(true); }} hitSlop={8} style={s.editBtn}><Icon name="create-outline" size={18} color={theme.muted} /></Pressable>
         <Pressable accessibilityRole="button" accessibilityLabel="Delete plant" onPress={() => setConfirmDelete(true)} hitSlop={8} style={s.editBtn}><Icon name="trash-outline" size={18} color={theme.danger} /></Pressable>
       </View>}
-      <Text style={ui.italic}>{plant.crop}</Text>
-      <View style={s.metaRow}><View style={s.metaItem}><Icon name="pulse-outline" size={15} color={theme.muted} /><Text style={s.meta}>{plural(diagnoses.length, 'diagnosis', 'diagnoses')}</Text></View><View style={s.metaItem}><Icon name="book-outline" size={15} color={theme.muted} /><Text style={s.meta}>{plural(entries.length, 'journal entry', 'journal entries')}</Text></View></View>
+      <Text style={ui.italic}>{t(plant.crop)}</Text>
+      <View style={s.metaRow}><View style={s.metaItem}><Icon name="pulse-outline" size={15} color={theme.muted} /><Text style={s.meta}>{t(diagnoses.length === 1 ? '{n} diagnosis' : '{n} diagnoses', { n: diagnoses.length })}</Text></View><View style={s.metaItem}><Icon name="book-outline" size={15} color={theme.muted} /><Text style={s.meta}>{t(entries.length === 1 ? '{n} journal entry' : '{n} journal entries', { n: entries.length })}</Text></View></View>
       <View style={{ height: 14 }} />
       <View style={s.chips}>
         <Chip icon="add-circle-outline" label="Add photo" onPress={() => void addPhoto('library')} />

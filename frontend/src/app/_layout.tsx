@@ -1,4 +1,5 @@
-import { Stack } from 'expo-router';
+import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
+import { View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { useFonts } from 'expo-font';
 import { PlusJakartaSans_400Regular } from '@expo-google-fonts/plus-jakarta-sans/400Regular';
@@ -8,7 +9,7 @@ import { PlusJakartaSans_700Bold } from '@expo-google-fonts/plus-jakarta-sans/70
 import { ToastProvider } from '../components/Motion';
 import { LocalStoreProvider, useLocalStore } from '../services/storage/LocalStore';
 import { useWelcomeSeen } from '../services/onboarding/welcome';
-import { font, isDark } from '../theme';
+import { font, isDark, theme } from '../theme';
 import { useThemeVersion } from '../useThemeVersion';
 import AppSplash, { useMinimumTime } from '../components/AppSplash';
 import { initNotifications } from '../services/reminders/local';
@@ -25,7 +26,7 @@ function Screens() {
   const welcomeSeen = useWelcomeSeen();
   const shown = useMinimumTime(1200);
   if (!ready || welcomeSeen === null || !shown) return <AppSplash />;
-  return <Stack screenOptions={{ headerShown: false, animation: 'slide_from_right' }}>{tabScreens.map((name) => <Stack.Screen key={name} name={name} options={{ animation: 'none' }} />)}</Stack>;
+  return <Stack screenOptions={{ headerShown: false, animation: 'slide_from_right', contentStyle: { backgroundColor: theme.background } }}>{tabScreens.map((name) => <Stack.Screen key={name} name={name} options={{ animation: 'none' }} />)}</Stack>;
 }
 
 export default function Layout() {
@@ -39,6 +40,10 @@ export default function Layout() {
     [font.semibold]: PlusJakartaSans_600SemiBold,
     [font.bold]: PlusJakartaSans_700Bold,
   });
-  if (!loaded && !failed) return <AppSplash />;
-  return <LocalStoreProvider><ToastProvider><StatusBar style={isDark ? 'light' : 'dark'} /><Screens /></ToastProvider></LocalStoreProvider>;
+  // Navigation colours follow the app theme, so a screen sliding in never shows the default white behind it.
+  const base = isDark ? DarkTheme : DefaultTheme;
+  const navTheme = { ...base, colors: { ...base.colors, background: theme.background, card: theme.background } };
+  return <View style={{ flex: 1, backgroundColor: theme.background }}>
+    {!loaded && !failed ? <AppSplash /> : <ThemeProvider value={navTheme}><LocalStoreProvider><ToastProvider><StatusBar style={isDark ? 'light' : 'dark'} /><Screens /></ToastProvider></LocalStoreProvider></ThemeProvider>}
+  </View>;
 }

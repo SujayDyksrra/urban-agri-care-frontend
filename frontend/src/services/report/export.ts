@@ -2,6 +2,7 @@ import { Platform } from 'react-native';
 import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
+import { File, Paths } from 'expo-file-system';
 import type { LocalData } from '../../types/models';
 import { buildReportHtml, reportPhotoUris, type ReportPhotos } from './html';
 
@@ -25,7 +26,15 @@ export async function exportPlantReport(data: LocalData, plantId: string, plantN
   const photos = Platform.OS === 'web' ? {} : await readPhotos(reportPhotoUris(data, plantId));
   const html = buildReportHtml(data, plantId, photos);
   if (Platform.OS === 'web') { await Print.printAsync({ html }); return; }
-  const { uri } = await Print.printToFileAsync({ html, base64: false });
-  if (await Sharing.isAvailableAsync()) await Sharing.shareAsync(uri, { mimeType: 'application/pdf', UTI: 'com.adobe.pdf', dialogTitle: `${plantName} progress report` });
-  else await Print.printAsync({ uri });
+  // Expo Go may not read the print output where expo-print writes it (sharing or copying it fails with a missing READ
+  // permission), so the PDF comes back as base64 and is written to the app's own cache under a readable name.
+  const { base64 } = await Print.printToFileAsync({ html, base64: true });
+  if (!base64) throw new Error('The PDF came back empty.');
+  const name = `${plantName.replace(/[^\w-]+/g, '-').replace(/^-+|-+$/g, '') || 'plant'}-report.pdf`;
+  const copy = new File(Paths.cache, name);
+  if (copy.exists) copy.delete();
+  copy.create();
+  copy.write(base64, { encoding: 'base64' });
+  if (await Sharing.isAvailableAsync()) await Sharing.shareAsync(copy.uri, { mimeType: 'application/pdf', UTI: 'com.adobe.pdf', dialogTitle: `${plantName} progress report` });
+  else await Print.printAsync({ uri: copy.uri });
 }

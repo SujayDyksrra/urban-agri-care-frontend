@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { dateLocale, t } from '../i18n';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { Banner, Button, Card, Icon, LeafArt, Page, Progress, RoundButton, ui, Notice, goHome } from '../components/Ui';
@@ -14,13 +15,14 @@ import StreakRow, { FLAME } from '../components/Streak';
 import { useToggleSlot } from '../services/routine/useToggleSlot';
 import type { CarePlan, Plant } from '../types/models';
 import { font, shadow, theme, type, lineHeight, themed } from '../theme';
-import { formatDate, LOCALE } from '../utils/dates';
+import { formatDate } from '../utils/dates';
 import { effective } from '../services/feedback/corrections';
 import { useThemeVersion } from '../useThemeVersion';
 
 const uid = (prefix: string) => `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 export default function CarePlanScreen() {
-  useThemeVersion();
+  // Android drops a Text's strikethrough when only its colour changes, so ticked rows are redrawn on a theme switch.
+  const themeKey = useThemeVersion();
   const { diagnosisId, guidanceId, id } = useLocalSearchParams<{ diagnosisId?: string; guidanceId?: string; id?: string }>();
   const { data, update, error: storeError } = useLocalStore();
   const guidance = data.guidance.find((item) => item.id === guidanceId);
@@ -36,8 +38,8 @@ export default function CarePlanScreen() {
   const plan = existing;
   const plant = data.plants.find((item) => item.id === plan?.plantId);
   const savePlan = async () => {
-    if (!diagnosis || !guidance) return setMessage('Diagnosis or selected guidance is unavailable.');
-    if (plan) return setMessage('A plan already exists for this diagnosis and guidance. Open it below.');
+    if (!diagnosis || !guidance) return setMessage('Not available.');
+    if (plan) return setMessage('Already planned. Open it below.');
     // A typed name that matches an existing plant means that same plant, so its history stays in one place.
     const selected = data.plants.find((item) => item.id === plantId) ?? data.plants.find((item) => item.name.trim().toLowerCase() === name.trim().toLowerCase());
     if (!selected && !name.trim()) return setFieldError('Choose a plant or type a new name.');
@@ -46,7 +48,7 @@ export default function CarePlanScreen() {
     try {
       await update((old) => ({ ...old, plants: newPlant ? [...old.plants, newPlant] : old.plants, diagnoses: old.diagnoses.map((item) => item.id === diagnosis.id ? { ...item, plantId: next.plantId } : item), plans: [...old.plans, next] }));
       router.replace({ pathname: '/routine', params: { planId: next.id, fresh: '1' } });
-    } catch { setMessage('Plan was not saved. Check local storage and retry.'); }
+    } catch { setMessage('Not saved. Try again.'); }
   };
   const toggleRemind = async () => {
     if (!plan?.schedule) return;
@@ -83,7 +85,7 @@ export default function CarePlanScreen() {
         <LeafArt size={60} />
         <View style={{ flex: 1 }}>
           <Text style={ui.serifMedium} numberOfLines={1}>{plant?.name ?? 'Unknown plant'}</Text>
-          <Text style={s.small}>{plant?.crop ?? ''} · {formatDate(plan.createdAt)}</Text>
+          <Text style={s.small}>{plant?.crop ? t(plant.crop) : ''} · {formatDate(plan.createdAt)}</Text>
         </View>
       </View>
 
@@ -94,8 +96,9 @@ export default function CarePlanScreen() {
         <ReminderStatus ids={plan.schedule?.notificationIds} on={!!plan.schedule?.remind} />
         {upcoming.map((slot) => { const canTick = slot.date === todayIso; return <Pressable key={slot.id} disabled={!canTick} accessibilityRole={canTick ? 'checkbox' : undefined} accessibilityState={canTick ? { checked: !!slot.done } : undefined} onPress={() => void toggleSlot(slot.id)} style={s.upRow}>
           {canTick ? <PopIn key={slot.done ? 'on' : 'off'}><View style={[s.check, slot.done && s.checkOn]}>{slot.done ? <Icon name="checkmark" size={16} color="#fff" /> : null}</View></PopIn> : null}
-          <Text style={s.upTime}>{canTick ? formatTime(slot.time) : `${new Date(`${slot.date}T00:00:00`).toLocaleDateString(LOCALE, { weekday: 'short' })} ${formatTime(slot.time)}`}</Text>
-          <Text style={[s.upTask, slot.done && s.taskDone]} numberOfLines={2}>{slot.task}</Text>
+          <Text style={s.upTime}>{canTick ? formatTime(slot.time) : `${new Date(`${slot.date}T00:00:00`).toLocaleDateString(dateLocale(), { weekday: 'short' })} ${formatTime(slot.time)}`}</Text>
+          {/* Same layout as Home (Text inside a flex View) and redrawn when ticked: on Android the strikethrough was sometimes not drawn here. */}
+          <View style={{ flex: 1 }}><Text key={`t${themeKey}-${slot.done ? 1 : 0}`} style={[s.upTask, slot.done && s.taskDone]} numberOfLines={2}>{slot.task}</Text></View>
           {isKeySlot(slot) ? <Icon name="star" size={14} color={FLAME} /> : null}
         </Pressable>; })}
         <Button small outline={!!plan.schedule} label={plan.schedule ? 'Edit' : 'Plan schedule'} icon={plan.schedule ? 'create-outline' : 'time-outline'} onPress={() => router.push({ pathname: '/routine', params: { planId: plan.id, ...(plan.schedule ? { edit: '1' } : {}) } })} />
@@ -103,7 +106,7 @@ export default function CarePlanScreen() {
 
 
 
-      <Pressable accessibilityRole="button" onPress={() => setShowGuide((v) => !v)} style={s.guideToggle}><Text style={ui.serifMedium}>Saved guidance</Text><Icon name={showGuide ? 'chevron-up' : 'chevron-down'} size={20} color={theme.muted} /></Pressable>
+      <Pressable accessibilityRole="button" onPress={() => setShowGuide((v) => !v)} style={s.guideToggle}><Text style={ui.serifMedium}>{t('Saved guidance')}</Text><Icon name={showGuide ? 'chevron-up' : 'chevron-down'} size={20} color={theme.muted} /></Pressable>
       {showGuide ? <Card><GuidanceMarkdown markdown={plan.markdown} /></Card> : null}
     </>}
     {plan ? <Dialog visible={celebrate} onClose={() => setCelebrate(false)} icon="trophy" title="Plan complete" message={`All ${total} steps done for ${plant?.name ?? 'this plant'}.`} actions={[
@@ -127,6 +130,6 @@ const s = themed(() => StyleSheet.create({
   taskDone: { color: theme.muted, textDecorationLine: 'line-through' },
   upRow: { flexDirection: 'row', gap: 8, alignItems: 'center', backgroundColor: theme.surface, borderRadius: 12, paddingVertical: 8, paddingHorizontal: 10, marginBottom: 6 },
   upTime: { color: theme.primary, fontFamily: font.semibold, fontSize: type.small, minWidth: 44 },
-  upTask: { flex: 1, color: theme.text, fontFamily: font.regular, fontSize: type.body },
+  upTask: { color: theme.text, fontFamily: font.regular, fontSize: type.body },
   guideToggle: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 10, marginBottom: 6 },
 }));

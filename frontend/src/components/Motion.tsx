@@ -183,11 +183,11 @@ export function Sheet({ visible, onClose, title, children }: PropsWithChildren<{
   // The Modal stays rendered and is hidden with `visible`, never removed while showing: on iOS a Modal that is
   // removed while visible can leave an invisible layer over the screen that swallows every tap.
   return <Modal transparent visible={mounted} animationType="none" onRequestClose={onClose} statusBarTranslucent>
-    <Animated.View style={[s.backdrop, { opacity: motion.fade }]}><Pressable accessibilityLabel="Close" style={StyleSheet.absoluteFill} onPress={onClose} /></Animated.View>
+    <Animated.View style={[s.backdrop, { opacity: motion.fade }]}><Pressable accessibilityLabel={t('Close')} style={StyleSheet.absoluteFill} onPress={onClose} /></Animated.View>
     <Animated.View {...gesture.content.panHandlers} style={[s.sheet, lift, { transform: [{ translateY: motion.slide }] }]}>
-      <View {...gesture.bar.panHandlers} style={s.handleArea} accessibilityRole="button" accessibilityLabel="Close" accessibilityHint="Swipe down or tap to close"><View style={s.handle} /></View>
+      <View {...gesture.bar.panHandlers} style={s.handleArea} accessibilityRole="button" accessibilityLabel={t('Close')} accessibilityHint="Swipe down or tap to close"><View style={s.handle} /></View>
       <View {...gesture.grab.panHandlers}>
-        {title ? <View style={s.sheetHead}><Text style={s.sheetTitle}>{t(title)}</Text><Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={onClose} hitSlop={10} style={s.close}><Ionicons name="close" size={20} color={theme.text} /></Pressable></View> : null}
+        {title ? <View style={s.sheetHead}><Text style={s.sheetTitle}>{t(title)}</Text><Pressable accessibilityRole="button" accessibilityLabel={t('Close')} onPress={onClose} hitSlop={10} style={s.close}><Ionicons name="close" size={20} color={theme.text} /></Pressable></View> : null}
       </View>
       <ScrollView style={{ flexGrow: 0 }} contentContainerStyle={{ paddingBottom: 8 }} keyboardShouldPersistTaps="handled" scrollEventThrottle={16}
         onScroll={(e) => gesture.scrolled(e.nativeEvent.contentOffset.y)} onScrollEndDrag={(e) => gesture.released(e.nativeEvent.contentOffset.y)}>{children}</ScrollView>
@@ -213,7 +213,7 @@ export function Dialog({ visible, onClose, icon, color = theme.primary, title, m
   }, [after, mounted]);
   const leave = (action: () => void) => { if (!after) setAfter(() => action); };
   return <Modal transparent visible={mounted} animationType="none" onRequestClose={() => leave(onClose)} statusBarTranslucent>
-    <Animated.View style={[s.backdrop, { opacity: value }]}><Pressable accessibilityLabel="Close" style={StyleSheet.absoluteFill} onPress={() => leave(onClose)} /></Animated.View>
+    <Animated.View style={[s.backdrop, { opacity: value }]}><Pressable accessibilityLabel={t('Close')} style={StyleSheet.absoluteFill} onPress={() => leave(onClose)} /></Animated.View>
     <View style={s.center} pointerEvents="box-none">
       <Animated.View accessibilityViewIsModal style={[s.dialog, { opacity: value, transform: [{ scale: value.interpolate({ inputRange: [0, 1], outputRange: [0.85, 1] }) }] }]}>
         {icon ? <View style={[s.dialogIcon, { backgroundColor: color }]}><Ionicons name={icon} size={30} color="#fff" /></View> : null}

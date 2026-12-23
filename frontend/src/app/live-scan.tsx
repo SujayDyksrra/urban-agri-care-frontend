@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { t } from '../i18n';
+import { apiMessage } from '../services/api/messages';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
 import { CameraView, useCameraPermissions } from 'expo-camera';
@@ -33,12 +35,12 @@ function within<T>(promise: Promise<T>, ms: number, message: string): Promise<T>
 /** Words for a failed frame. A 404 means the server runs an older backend without live scan. */
 function frameError(cause: unknown): string {
   if (cause instanceof ApiError) {
-    if (cause.code === 'missing' || cause.status === 404) return L('Live scan is not on the server yet. Deploy the latest backend on Render.', 'Imbasan langsung belum ada di pelayan. Lancarkan backend terkini di Render.');
-    if (cause.code === 'timeout') return L('The AI is taking too long to answer.', 'AI mengambil masa terlalu lama untuk menjawab.');
-    if (cause.code === 'network') return L('No connection to the AI server.', 'Tiada sambungan ke pelayan AI.');
+    if (cause.code === 'missing' || cause.status === 404) return L('Live scan is not on the server yet.', 'Imbasan langsung belum ada di pelayan.');
+    if (cause.code === 'timeout') return L('Server is slow. Try again.', 'Pelayan lambat. Cuba lagi.');
+    if (cause.code === 'network') return L('No connection. Check your internet.', 'Tiada sambungan. Semak internet anda.');
     return cause.message;
   }
-  return cause instanceof Error && cause.message ? cause.message : L('The camera frame could not be checked.', 'Bingkai kamera tidak dapat diperiksa.');
+  return cause instanceof Error && cause.message ? apiMessage(cause.message) : L('Could not check. Try again.', 'Tidak dapat diperiksa. Cuba lagi.');
 }
 
 /** Live camera scan: the diagnosis updates while you point the camera at a leaf; "Save this scan" keeps it. */
@@ -127,7 +129,7 @@ export default function LiveScan() {
       router.replace({ pathname: '/result', params: { id: diagnosis.id } });
     } catch (cause) {
       setSaving(false);
-      setSaveError(cause instanceof ApiError ? cause.message : L('Could not save this scan. Hold still and try again.', 'Imbasan tidak dapat disimpan. Pegang kamera dengan stabil dan cuba lagi.'));
+      setSaveError(cause instanceof ApiError ? apiMessage(cause.message) : L('Not saved. Hold still and retry.', 'Tidak disimpan. Pegang stabil dan cuba lagi.'));
     }
   };
 
@@ -149,7 +151,7 @@ export default function LiveScan() {
     <CameraView ref={camera} style={StyleSheet.absoluteFill} facing="back" onCameraReady={() => setReady(true)} animateShutter={false} />
     <View style={s.frame} pointerEvents="none"><View style={[s.frameBox, { borderColor: ok ? tone.main : '#ffffffaa' }]} /></View>
     <View style={s.top}>
-      <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={goBack} style={s.round}><Icon name="chevron-back" size={22} color="#fff" /></Pressable>
+      <Pressable accessibilityRole="button" accessibilityLabel={t('Back')} onPress={goBack} style={s.round}><Icon name="chevron-back" size={22} color="#fff" /></Pressable>
       <View style={s.livePill}><View style={s.liveDot} /><Text style={s.liveText}>{L('LIVE', 'LANGSUNG')}{apiMode !== 'live' ? ' (demo)' : ''}</Text></View>
       <View style={{ width: 40 }} />
     </View>

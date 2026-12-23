@@ -91,11 +91,12 @@
 //   emptyText: { flex: 1, color: theme.muted, fontFamily: font.regular, fontSize: type.small },
 // });
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Animated, Easing, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
-import { Redirect, router } from 'expo-router';
+import { Redirect, router, useFocusEffect } from 'expo-router';
+import { listBackups } from '../services/storage/backup';
 import PersistedPhoto from '../components/PersistedPhoto';
-import { Dialog, FadeIn, PopIn, PressScale, useReducedMotion, useToast } from '../components/Motion';
+import { Dialog, FadeIn, PopIn, PressScale, useReducedMotion } from '../components/Motion';
 import { Icon, Page, Progress, RoundButton, SectionTitle, type IconName } from '../components/Ui';
 import { useWelcomeSeen } from '../services/onboarding/welcome';
 import { useLocalStore } from '../services/storage/LocalStore';
@@ -108,10 +109,10 @@ import { greetingFor } from '../utils/dates';
 import { livePlans } from '../services/storage/planUpdates';
 import WeatherCard, { useForecast } from '../components/WeatherCard';
 import { skipForRain } from '../services/weather/advice';
-import { font, isDark, setThemePref, shadow, theme, type, statusColors, themed } from '../theme';
+import { font, isDark, shadow, theme, type, statusColors, themed } from '../theme';
 import { effective } from '../services/feedback/corrections';
 import { useThemeVersion } from '../useThemeVersion';
-import { dateLocale, lang, setLang, t } from '../i18n';
+import { dateLocale, t } from '../i18n';
 
 const todayIso = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 /** Feature shortcuts under the main scan action (LeafAid-style flow: one big action, then easy entry points). */
@@ -142,7 +143,8 @@ function StartHint() {
 }
 
 export default function Home() {
-  useThemeVersion();
+  // Android drops a Text's strikethrough when only its colour changes, so ticked rows are redrawn on a theme switch.
+  const themeKey = useThemeVersion();
   const { data, error } = useLocalStore();
   const [query, setQuery] = useState('');
   const q = query.trim().toLowerCase();
@@ -171,9 +173,10 @@ export default function Home() {
   const [celebrate, setCelebrate] = useState(false);
   const [lastDone, setLastDone] = useState(allDone);
   if (allDone !== lastDone) { setLastDone(allDone); if (allDone) setCelebrate(true); }
-  const toast = useToast();
-  const toggleLang = () => { const next = lang === 'ms' ? 'en' : 'ms'; setLang(next); toast(next === 'ms' ? 'Bahasa: Bahasa Melayu' : 'Language: English', 'language'); };
-  const toggleTheme = () => { setThemePref(isDark ? 'light' : 'dark'); toast(isDark ? 'Dark mode on' : 'Light mode on', isDark ? 'moon' : 'sunny'); };
+  // A one-line "No backup yet" hint under the header while the user has saved something but never made a backup.
+  const [hasBackup, setHasBackup] = useState<boolean | null>(null);
+  useFocusEffect(useCallback(() => { listBackups().then((list) => setHasBackup(list.length > 0)).catch(() => undefined); }, []));
+  const noBackup = hasBackup === false && data.plants.length + data.diagnoses.length > 0;
 
   const welcomeSeen = useWelcomeSeen();
   if (welcomeSeen === false) return <Redirect href="/welcome" />;
@@ -185,10 +188,11 @@ export default function Home() {
         <Icon name={streak ? 'flame' : 'flame-outline'} size={18} color={FLAME} />
         <Text style={s.streakText}>{t('{n}-day streak', { n: streak })}</Text>
       </PressScale></PopIn> : null}
-      <RoundButton icon="language-outline" label={lang === 'ms' ? 'English' : 'Bahasa Melayu'} onPress={toggleLang} />
-      <RoundButton icon={isDark ? 'sunny-outline' : 'moon-outline'} label={isDark ? 'Light mode' : 'Dark mode'} onPress={toggleTheme} />
-      <RoundButton icon="help-outline" label="How to use" onPress={() => router.push({ pathname: '/welcome', params: { replay: '1' } })} />
+      <RoundButton icon="settings-outline" label={t('Settings')} onPress={() => router.push('/settings')} />
     </View>
+    {noBackup ? <FadeIn><Pressable accessibilityRole="button" accessibilityLabel={t('No backup yet')} onPress={() => router.push('/settings')} style={({ pressed }) => [s.backupHint, pressed && { opacity: 0.7 }]}>
+      <Icon name="alert-circle" size={16} color={theme.warning} /><Text style={s.backupHintText}>{t('No backup yet')}</Text><Icon name="chevron-forward" size={14} color={theme.warning} />
+    </Pressable></FadeIn> : null}
 
     <FadeIn><PressScale accessibilityRole="button" accessibilityLabel={t('Check Plant Health')} scaleTo={0.97} onPress={() => router.push('/scan')} style={s.scanCard}>
       <View style={s.checkIcon}><Icon name="scan" size={26} color={theme.primary} /></View>
@@ -206,15 +210,12 @@ export default function Home() {
     {error ? <Text style={s.error}>{error}</Text> : null}
     <WeatherCard forecast={forecast} today={today} plantNames={carePlants} />
 
-    <SectionTitle title={todayTasks.length ? `Today · ${todayTasks.filter((task) => task.done).length}/${todayTasks.length}` : 'Today'} action={todayTasks.length ? 'Schedule' : undefined} onAction={() => router.push('/schedule')} />
-    {todayTasks.length ? <View style={s.progressRow}>
-      <View style={{ flex: 1 }}><Progress value={doneToday / todayTasks.length} /></View>
-      <Text style={[s.progressText, allDone && { color: theme.primary }]}>{allDone ? t('All done today') : t('{done} of {total} done', { done: doneToday, total: todayTasks.length })}</Text>
-    </View> : null}
+    <SectionTitle title={todayTasks.length ? `${t('Today')} · ${doneToday}/${todayTasks.length}` : 'Today'} action={todayTasks.length ? 'Schedule' : undefined} onAction={() => router.push('/schedule')} />
+    {todayTasks.length ? <View style={s.progressRow}><Progress value={doneToday / todayTasks.length} /></View> : null}
     {todayTasks.length ? <View style={s.taskCard}>{shownTasks.map((task, index) => <FadeIn key={`${task.planId}-${task.id}`} delay={160 + index * 60}><PressScale accessibilityRole="button" scaleTo={0.98} onPress={() => router.push({ pathname: '/care-plan', params: { id: task.planId } })} style={[s.task, index > 0 && s.taskDivider]}>
       <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: !!task.done }} accessibilityLabel={task.task} hitSlop={8} onPress={() => void toggleSlot(task.planId, task.id)}><PopIn key={task.done ? 'on' : 'off'}><View style={[s.check, task.done && s.checkOn]}>{task.done ? <Icon name="checkmark" size={14} color="#fff" /> : null}</View></PopIn></Pressable>
       <Text style={s.taskTime}>{formatTime(task.time)}</Text>
-      <View style={{ flex: 1 }}><Text style={[s.taskText, task.done && s.done]} numberOfLines={1}>{task.task}</Text><Text style={[s.taskPlant, skipForRain(task, forecast) && !task.done && { color: theme.primary }]}>{skipForRain(task, forecast) && !task.done ? `${task.plant} · ${t('Rain forecast today: you can skip this')}` : task.plant}</Text></View>
+      <View style={{ flex: 1 }}><Text key={`t${themeKey}`} style={[s.taskText, task.done && s.done]} numberOfLines={1}>{task.task}</Text><Text style={[s.taskPlant, skipForRain(task, forecast) && !task.done && { color: theme.primary }]}>{skipForRain(task, forecast) && !task.done ? `${task.plant} · ${t('Rain forecast today: you can skip this')}` : task.plant}</Text></View>
       {skipForRain(task, forecast) && !task.done ? <Icon name="rainy-outline" size={15} color={theme.primary} /> : null}
       {isKeySlot(task) ? <Icon name="star" size={14} color={FLAME} /> : null}
     </PressScale></FadeIn>)}
@@ -244,7 +245,7 @@ export default function Home() {
       })}
     </ScrollView> : <Pressable accessibilityRole="button" onPress={() => router.push('/scan')} style={s.empty}><Icon name="add-circle-outline" size={26} color={theme.sage} /><Text style={s.emptyText}>{t(q ? 'No match.' : 'Scan a leaf to add a plant.')}</Text></Pressable>}
 
-    <Dialog visible={celebrate} onClose={() => setCelebrate(false)} icon="trophy" title="All done for today!" message={`You finished all ${todayTasks.length} care ${todayTasks.length === 1 ? 'step' : 'steps'}. Your plants thank you.${streak > 1 ? ` That is a ${streak}-day streak.` : ''}`}
+    <Dialog visible={celebrate} onClose={() => setCelebrate(false)} icon="trophy" title="All done for today!" message={`${t(todayTasks.length === 1 ? 'You finished all {n} care step. Your plants thank you.' : 'You finished all {n} care steps. Your plants thank you.', { n: todayTasks.length })}${streak > 1 ? ` ${t('That is a {n}-day streak.', { n: streak })}` : ''}`}
       actions={[{ label: 'Nice!', onPress: () => setCelebrate(false) }, { label: 'See schedule', kind: 'plain', onPress: () => { setCelebrate(false); router.push('/schedule'); } }]} />
   </Page>;
 }
@@ -278,8 +279,9 @@ const s = themed(() => StyleSheet.create({
   plantName: { fontFamily: font.semibold, color: theme.text, fontSize: type.body },
   plantMeta: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 6, marginTop: 4 },
   plantCrop: { color: theme.muted, fontFamily: font.regular, fontSize: type.small, flexShrink: 1 },
-  progressRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 8 },
-  progressText: { fontFamily: font.semibold, fontSize: type.small, color: theme.muted },
+  backupHint: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: 6, marginTop: -4, marginBottom: 10, paddingHorizontal: 10, paddingVertical: 5, borderRadius: 999, backgroundColor: theme.warningSoft },
+  backupHintText: { fontFamily: font.semibold, fontSize: type.small, color: theme.warning },
+  progressRow: { marginBottom: 8 },
   taskCard: { backgroundColor: theme.surface, borderRadius: 16, paddingHorizontal: 12, marginBottom: 8, ...shadow },
   task: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 8 },
   taskDivider: { borderTopWidth: 1, borderTopColor: theme.border },

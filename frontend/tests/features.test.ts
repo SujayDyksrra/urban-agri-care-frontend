@@ -99,7 +99,7 @@ test('leaf chat refuses fruit questions politely and answers offline from the ca
   assert.equal(fruit.offTopic, true);
   assert.match(fruit.content, /leaves, not fruit/);
   setLangForTest('ms');
-  assert.match((await askLeafChat({ diagnosis, guidance: '', question: 'Siapa presiden Amerika? Who is the president', history: [] })).content, /^Maaf/);
+  assert.match((await askLeafChat({ diagnosis, guidance: '', question: 'Siapa presiden Amerika? Who is the president', history: [] })).content, /^Saya hanya boleh menjawab/);
   setLangForTest('en');
   const guidance = '## Quick fixes\n- Remove infected lower leaves and bin them.\n- Water at the base in the morning.';
   assert.match(offlineAnswer('How should I water it?', guidance), /Water at the base/);
@@ -117,9 +117,9 @@ test('second opinion: honest wording and the user can save either guess as their
   const { secondOpinionIntro, chosenDiagnosis } = await import('../src/services/insight/secondOpinion');
   const far: [{ label: string; confidence: number }, { label: string; confidence: number }] = [{ label: 'Potato___Late_blight', confidence: 0.74 }, { label: 'Potato___healthy', confidence: 0.03 }];
   const close: typeof far = [{ label: 'Tomato___Early_blight', confidence: 0.45 }, { label: 'Tomato___Target_Spot', confidence: 0.4 }];
-  assert.match(secondOpinionIntro(far, false), /leans towards.*74%.*75%/);
+  assert.match(secondOpinionIntro(far, false), /Best guess 74%, below the 75%/);
   assert.doesNotMatch(secondOpinionIntro(far, false), /torn|decide between/);
-  assert.match(secondOpinionIntro(close, false), /torn between two close answers/);
+  assert.match(secondOpinionIntro(close, false), /Torn between two/);
   const best = chosenDiagnosis(far, 0, 'scan-1', 'file://leaf.jpg', '2026-12-21T00:00:00.000Z');
   assert.equal(best.label, 'Potato___Late_blight');
   assert.equal(best.status, 'Unhealthy');

@@ -409,3 +409,47 @@ test('weather card: the weather right now is kept apart from the day forecast', 
   // Reminders are re-set only when the rainy or humid days change.
   assert.equal(weatherSignature(evening), weatherSignature(adaptForecast({ daily }, 'x', true)));
 });
+
+test('AI sub-headings in a list are titles, not numbered steps, and layout notes are dropped', async () => {
+  const { parseGuidance } = await import('../src/components/guidanceSections');
+  const md = ['**Late Blight Plan**', '*Short paragraphs, bullet-style for quick reference.*', 'Spreads in wet weather.', '## 1. Immediate Actions',
+    '1. **Water & Humidity Control**', '   - Water at the base.', '2. **Sanitation:**', '   - Remove infected leaves.', '3. Potassium Silicate', '   - Spray every 7 days.'].join('\n');
+  const parts = parseGuidance(md);
+  assert.equal(parts.intro, 'Spreads in wet weather.');
+  assert.deepEqual(parts.sections[0].steps, [
+    { text: 'Water & Humidity Control', sub: true }, { text: 'Water at the base.' },
+    { text: 'Sanitation', sub: true }, { text: 'Remove infected leaves.' },
+    { text: 'Potassium Silicate', sub: true }, { text: 'Spray every 7 days.' },
+  ]);
+});
+
+test('schedule steps made from guidance carry no Markdown marks', async () => {
+  const { tasksFromMarkdown } = await import('../src/services/routine/schedule');
+  assert.deepEqual(tasksFromMarkdown('- Apply a biofungicide containing *Trichoderma* spp.\n- Use `neem` oil, see [label](https://x.y).'),
+    ['Apply a biofungicide containing Trichoderma spp.', 'Use neem oil, see label.']);
+});
+
+test("weather advice follows today's care steps", async () => {
+  const { todayAdvice } = await import('../src/services/weather/todayAdvice');
+  const wet = { date: '2026-12-22', rainMm: 14, rainChance: 85, humidity: 88, tempMax: 29, code: 61 };
+  const steps = [
+    { task: 'Water at the base', time: 17 * 60, kind: 'water' as const, plant: 'Test Chilli' },
+    { task: 'Spray copper', time: 15 * 60, kind: 'treat' as const, plant: 'Test Tomato' },
+  ];
+  const lines = todayAdvice(wet, [{ time: '2026-12-22T15:00', temp: 27, code: 61, rainChance: 70 }], steps).map((line) => line.text);
+  assert.match(lines[0], /Skip watering Test Chilli today: about 14 mm/);
+  assert.match(lines[1], /Rain likely at 15:00 \(70%\): treat Test Tomato/);
+  assert.ok(lines.some((line) => /Very humid \(88%\)/.test(line)));
+  assert.ok(lines.length <= 4);
+  const hot = todayAdvice({ ...wet, rainMm: 0, rainChance: 10, humidity: 60, tempMax: 34 }, [], steps.slice(0, 1)).map((line) => line.text);
+  assert.match(hot[0], /Water Test Chilli before 10:00, not 17:00: up to 34°C/);
+  assert.match(todayAdvice({ ...wet, rainMm: 0, rainChance: 10, humidity: 60 }, [], []).map((line) => line.text)[0], /Normal day/);
+});
+
+test('forecast day tags follow that day\'s care steps', async () => {
+  const { dayTags } = await import('../src/services/weather/todayAdvice');
+  const wet = { date: '2026-12-23', rainMm: 12, rainChance: 90, humidity: 90, tempMax: 29, code: 63 };
+  assert.deepEqual(dayTags(wet, [{ kind: 'water' }, { kind: 'treat' }]).map((tag) => tag.text), ['No watering', 'Treat when dry']);
+  assert.deepEqual(dayTags(wet, []).map((tag) => tag.text), ['Check spots']);
+  assert.deepEqual(dayTags({ ...wet, rainMm: 0, rainChance: 0, humidity: 50 }, [{ kind: 'water', done: true }]), []);
+});

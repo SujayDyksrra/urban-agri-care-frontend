@@ -61,11 +61,12 @@ export default function LeafChat() {
   };
 
   const welcome = L(
-    `Hi! I'm your leaf helper. This scan shows **${conditionName(diagnosis.label)}**. Ask me what it is, how it spreads, what to do first or how to tell it's getting better. I only answer about this leaf, so I can't help with fruit or eating.`,
-    `Hai! Saya pembantu daun anda. Imbasan ini menunjukkan **${conditionName(diagnosis.label)}**. Tanya saya apa penyakit ini, cara ia merebak, apa perlu dibuat dahulu atau cara tahu ia semakin pulih. Saya hanya menjawab tentang daun ini, jadi saya tidak boleh membantu tentang buah atau makanan.`);
+    `Hi! This scan shows **${conditionName(diagnosis.label)}**. Ask me anything about this leaf.`,
+    `Hai! Imbasan ini menunjukkan **${conditionName(diagnosis.label)}**. Tanya apa sahaja tentang daun ini.`);
 
   // The keyboard covers the bottom of the screen: lift the typing bar to sit just above it.
-  const lift = keyboard > 0 ? Math.max(0, keyboard - (Platform.OS === 'ios' ? insets.bottom : 0)) : 0;
+  // Android (Expo Go) already shrinks the window for the keyboard, so only iOS needs the lift.
+  const lift = Platform.OS === 'ios' && keyboard > 0 ? Math.max(0, keyboard - insets.bottom) : 0;
   return <SafeAreaView style={s.safe} edges={['top', 'left', 'right', 'bottom']}>
     {header}
     <ScrollView ref={list} style={{ flex: 1 }} contentContainerStyle={s.list} keyboardShouldPersistTaps="handled" keyboardDismissMode="interactive">
@@ -107,11 +108,12 @@ const s = themed(() => StyleSheet.create({
   topTitle: { fontFamily: font.bold, fontSize: type.body, color: theme.text },
   topSub: { fontFamily: font.regular, fontSize: type.caption, color: theme.muted },
   list: { padding: 16, paddingBottom: 8 },
-  botRow: { flexDirection: 'row', alignItems: 'flex-end', gap: 8, marginBottom: 12, maxWidth: '92%' },
+  // Answers use the full row width: step lists inside would otherwise shrink to a narrow column.
+  botRow: { flexDirection: 'row', alignItems: 'flex-end', gap: 8, marginBottom: 12, width: '92%' },
   avatar: { width: 28, height: 28, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
   bubble: { borderRadius: 18, paddingHorizontal: 14, paddingVertical: 10 },
   mine: { alignSelf: 'flex-end', backgroundColor: theme.primary, borderBottomRightRadius: 6, marginBottom: 12, maxWidth: '85%' },
-  theirs: { flexShrink: 1, backgroundColor: theme.surface, borderBottomLeftRadius: 6, ...shadow },
+  theirs: { flex: 1, backgroundColor: theme.surface, borderBottomLeftRadius: 6, ...shadow },
   refused: { backgroundColor: theme.surfaceAlt },
   refusedTag: { fontFamily: font.semibold, fontSize: type.caption, color: theme.muted, marginBottom: 2 },
   mineText: { fontFamily: font.regular, fontSize: type.body, color: '#fff', lineHeight: lineHeight(type.body) },

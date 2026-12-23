@@ -13,6 +13,7 @@ import { useLocalStore } from '../services/storage/LocalStore';
 import type { Candidate, Diagnosis } from '../types/models';
 import { useThemeVersion } from '../useThemeVersion';
 import { t } from '../i18n';
+import { apiMessage } from '../services/api/messages';
 import { RetakeCard, SecondOpinionCard } from '../components/InsightCards';
 import { L } from '../services/insight/text';
 import { chosenDiagnosis } from '../services/insight/secondOpinion';
@@ -61,9 +62,9 @@ function LiveScan() {
       if (cause instanceof ApiError && cause.tips) setRetakeTips(cause.tips);
       // Not sure between two answers: show both side by side and which photo to take next (second opinion).
       if (cause instanceof ApiError && cause.candidates && cause.candidates.length >= 2) { setGuesses([cause.candidates[0], cause.candidates[1]]); return; }
-      // Backend answers (timeouts, offline, not a leaf…) are shown in the banner; only a real app failure is an error.
-      if (!(cause instanceof ApiError)) console.error('[scan] save/navigate failed:', cause);
-      setError(cause instanceof ApiError ? cause.message : 'Could not save the result. Please retry.');
+      // Backend and network answers already show as a message; only an unexpected fault is a red error.
+      if (cause instanceof ApiError) console.log('[scan] failed:', cause.code, cause.message); else console.error('[scan] save/navigate failed:', cause);
+      setError(cause instanceof ApiError ? apiMessage(cause.message) : 'Could not save. Try again.');
     }
   }, [update]);
 
@@ -74,7 +75,7 @@ function LiveScan() {
       if (!uri) return;
       setPhoto(uri); setSource(source);
       void analyse(uri, source);
-    } catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)); }
+    } catch (cause) { setError(cause instanceof Error ? apiMessage(cause.message) : String(cause)); }
   };
   // The user knows which guess is right: save it as their choice and open the result.
   const choose = async (index: 0 | 1) => {

@@ -11,6 +11,7 @@
 // import { effective } from '../services/feedback/corrections';
 // import { Dialog, useToast } from '../components/Motion';
 import { useDeleteScan } from '../services/storage/useUndoableDelete';
+import { t } from '../i18n';
 
 // type Filter = 'All' | Diagnosis['status'];
 // const filters: Filter[] = ['All', 'Unhealthy', 'Healthy', 'Uncertain'];
@@ -99,14 +100,14 @@ function ScanThumb({ diagnosis }: { diagnosis: Diagnosis }) {
     return (
       <Image
         source={{ uri: diagnosis.photoUri }}
-        style={s.thumb}
+        style={[s.thumb, { borderColor: tone.main }]}
         resizeMode="cover"
         onError={() => setFailed(true)}
       />
     );
   }
   return (
-    <View style={[s.thumbFallback, { backgroundColor: tone.soft }]}>
+    <View style={[s.thumbFallback, { backgroundColor: tone.soft, borderColor: tone.main }]}>
       <Icon name={fallbackIcon} size={20} color={tone.main} />
     </View>
   );
@@ -139,7 +140,7 @@ export default function History() {
   return <Page title="All Diagnoses" tab="history">
     <View style={s.search}>
       <Icon name="search-outline" size={17} color={theme.muted} />
-      <TextInput style={s.searchInput} placeholder="Search" placeholderTextColor={theme.muted} value={query} onChangeText={setQuery} accessibilityLabel="Search diagnoses" />
+      <TextInput style={s.searchInput} placeholder={t('Search')} placeholderTextColor={theme.muted} value={query} onChangeText={setQuery} accessibilityLabel={t('Search diagnoses')} />
       {query ? <Pressable accessibilityLabel="Clear search" onPress={() => setQuery('')} hitSlop={8}><Icon name="close-circle" size={17} color={theme.muted} /></Pressable> : null}
     </View>
     <View style={s.filters}>
@@ -149,7 +150,7 @@ export default function History() {
         const n = statusCount(key);
         return <Pressable key={key} accessibilityRole="radio" accessibilityState={{ selected: on }} onPress={() => setFilter(key)} style={[s.status, on && { backgroundColor: color, borderColor: color }]}>
           {key === 'All' ? null : <View style={[s.dot, { backgroundColor: on ? '#fff' : color }]} />}
-          <Text style={[s.statusText, on && { color: '#fff' }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}>{n ? `${key} (${n})` : key}</Text>
+          <Text style={[s.statusText, on && { color: '#fff' }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}>{n ? `${t(key)} (${n})` : t(key)}</Text>
         </Pressable>;
       })}
     </View>
@@ -162,24 +163,23 @@ export default function History() {
           accessibilityRole="button"
           onPress={() => router.push({ pathname: '/result', params: { id: diagnosis.id, view: '1' } })}
           onLongPress={() => setDeleting(diagnosis)}
-          style={s.card}
+          style={[s.card, { borderColor: tone.main, backgroundColor: tone.soft }]}
         >
           <ScanThumb diagnosis={diagnosis} />
           <View style={s.cardBody}>
+            {/* Status by colour (photo ring + icon), not a text pill: celine's rule for status. */}
+            <Text style={s.cardTitle} numberOfLines={1}>{t(diagnosis.crop)}</Text>
             <View style={s.cardTop}>
-              <Text style={s.cardTitle} numberOfLines={1}>{diagnosis.crop}</Text>
-              <View style={[s.badge, { backgroundColor: tone.soft }]}>
-                <Text style={[s.badgeText, { color: tone.main }]}>{diagnosis.status}</Text>
-              </View>
+              <Icon name={diagnosis.status === 'Healthy' ? 'checkmark-circle' : diagnosis.status === 'Unhealthy' ? 'alert-circle' : 'help-circle'} size={14} color={tone.main} />
+              <Text style={[s.cardSub, { color: tone.main, fontFamily: font.semibold }]} numberOfLines={1}>{t(displayCondition(diagnosis.condition))}</Text>
             </View>
-            <Text style={s.cardSub} numberOfLines={1}>{displayCondition(diagnosis.condition)}</Text>
             <Text style={s.meta} numberOfLines={1}>{formatWhen(diagnosis.createdAt)}{plant ? ` · ${plant}` : ''}</Text>
           </View>
-          <Pressable accessibilityRole="button" accessibilityLabel="Delete diagnosis" onPress={() => setDeleting(diagnosis)} hitSlop={8} style={s.trash}><Icon name="trash-outline" size={17} color={theme.danger} /></Pressable>
+          <Pressable accessibilityRole="button" accessibilityLabel={t('Delete diagnosis')} onPress={() => setDeleting(diagnosis)} hitSlop={8} style={s.trash}><Icon name="trash-outline" size={17} color={theme.danger} /></Pressable>
         </Pressable>
       );
-    }) : <Info>{data.diagnoses.length ? 'No match.' : 'No saved diagnoses yet.'}</Info>}
-    <Dialog visible={!!deleting} onClose={() => setDeleting(null)} icon="trash-outline" color={theme.danger} title="Delete this scan?" message={deleting ? `${deleting.crop} · ${displayCondition(deleting.condition)}${deleting.photoUri ? '. Its photo is removed from the Gallery too.' : ''}` : undefined} actions={[
+    }) : <Info>{t(data.diagnoses.length ? 'No match.' : 'No saved diagnoses yet.')}</Info>}
+    <Dialog visible={!!deleting} onClose={() => setDeleting(null)} icon="trash-outline" color={theme.danger} title="Delete this scan?" message={deleting ? `${t(deleting.crop)} · ${t(displayCondition(deleting.condition))}${deleting.photoUri ? `. ${t('Its photo is removed from the Gallery too.')}` : ''}` : undefined} actions={[
       { label: 'Delete', kind: 'danger', onPress: () => void remove() },
       { label: 'Cancel', kind: 'plain', onPress: () => setDeleting(null) },
     ]} />
@@ -187,21 +187,19 @@ export default function History() {
 }
 
 const s = themed(() => StyleSheet.create({
-  trash: { width: 32, height: 32, borderRadius: 10, alignItems: 'center', justifyContent: 'center', backgroundColor: theme.surfaceAlt },
+  trash: { width: 32, height: 32, borderRadius: 10, alignItems: 'center', justifyContent: 'center', backgroundColor: theme.surface },
   search: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: theme.surface, borderRadius: 14, paddingHorizontal: 12, minHeight: 42, marginBottom: 12, ...shadow },
   searchInput: { flex: 1, fontFamily: font.regular, fontSize: type.body, color: theme.text, paddingVertical: 8, outlineWidth: 0 },
   filters: { flexDirection: 'row', gap: 6, marginBottom: 12 },
   status: { flexGrow: 1, flexShrink: 1, justifyContent: 'center', flexDirection: 'row', alignItems: 'center', gap: 5, paddingVertical: 7, paddingHorizontal: 8, borderRadius: 999, borderWidth: 1, borderColor: theme.border, backgroundColor: theme.surface },
   statusText: { fontFamily: font.medium, fontSize: type.small, color: theme.text },
   dot: { width: 8, height: 8, borderRadius: 4 },
-  card: { flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: theme.surface, borderRadius: 18, padding: 10, marginBottom: 10, ...shadow },
-  thumb: { width: 52, height: 52, borderRadius: 12, backgroundColor: theme.primarySoft },
-  thumbFallback: { width: 52, height: 52, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+  card: { flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: theme.surface, borderRadius: 18, borderWidth: 1.5, padding: 10, marginBottom: 10, ...shadow },
+  thumb: { width: 52, height: 52, borderRadius: 12, backgroundColor: theme.primarySoft, borderWidth: 2 },
+  thumbFallback: { width: 52, height: 52, borderRadius: 12, alignItems: 'center', justifyContent: 'center', borderWidth: 2 },
   cardBody: { flex: 1, gap: 2 },
-  cardTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  cardTop: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   cardTitle: { fontFamily: font.semibold, fontSize: type.body, color: theme.text, flex: 1 },
-  cardSub: { fontFamily: font.regular, fontSize: type.small, color: theme.text },
-  badge: { paddingHorizontal: 8, paddingVertical: 2, borderRadius: 999 },
-  badgeText: { fontFamily: font.semibold, fontSize: type.caption },
+  cardSub: { flexShrink: 1, fontFamily: font.regular, fontSize: type.small, color: theme.text },
   meta: { fontFamily: font.regular, fontSize: type.caption, color: theme.muted },
 }));
