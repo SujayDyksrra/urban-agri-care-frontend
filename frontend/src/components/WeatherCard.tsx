@@ -29,7 +29,7 @@ export function useForecast(): Forecast | null {
       if (!fresh || !next) return;
       // New weather: rainy days drop their watering reminders, humid days get a fungus warning.
       for (const plan of livePlans(latest.current).filter((item) => item.schedule?.remind)) {
-        const name = latest.current.plants.find((plant) => plant.id === plan.plantId)?.name ?? 'Your plant';
+        const name = latest.current.plants.find((plant) => plant.id === plan.plantId)?.name ?? t('Your plant');
         const ids = await syncSlotReminders(name, plan.schedule!.slots, true, plan.schedule!.notificationIds).catch(() => null);
         if (ids) await update((old) => ({ ...old, plans: old.plans.map((item) => item.id === plan.id && item.schedule ? { ...item, schedule: { ...item.schedule, notificationIds: ids } } : item) })).catch(() => undefined);
       }

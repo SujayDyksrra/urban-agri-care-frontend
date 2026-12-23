@@ -23,17 +23,23 @@ export async function choosePhoto(source: 'camera' | 'library'): Promise<string 
     const blob = await (await fetch(asset.uri)).blob();
     return await new Promise<string>((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(String(reader.result)); reader.onerror = () => reject(new Error('Could not read the photo.')); reader.readAsDataURL(blob); });
   }
+  return keepPhoto(asset.uri, asset);
+}
+
+/** Copies a photo into the app's own folder, so it stays after the phone clears its temporary files. */
+export async function keepPhoto(uri: string, info: { width?: number; height?: number; mimeType?: string; fileName?: string | null } = {}): Promise<string> {
+  if (typeof document !== 'undefined') return uri;
   const extensions: Record<string, string> = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/heic': 'heic', 'image/heif': 'heif', 'image/webp': 'webp' };
-  const extension = extensions[asset.mimeType ?? ''] ?? asset.fileName?.match(/\.(jpe?g|png|heic|heif|webp)$/i)?.[1]?.toLowerCase() ?? 'jpg';
+  const extension = extensions[info.mimeType ?? ''] ?? info.fileName?.match(/\.(jpe?g|png|heic|heif|webp)$/i)?.[1]?.toLowerCase() ?? 'jpg';
   const dir = new Directory(Paths.document, 'plant-photos');
   dir.create({ idempotent: true });
   const file = new File(dir, `${Date.now()}-${Math.random().toString(36).slice(2)}.${extension}`);
-  const big = Math.max(asset.width ?? 0, asset.height ?? 0) > MAX_SIDE;
+  const big = Math.max(info.width ?? 0, info.height ?? 0) > MAX_SIDE;
   if (big) {
     try {
       // Shrink to MAX_SIDE on the longest side and keep it as a JPEG; the original stays in the phone's gallery.
-      const context = ImageManipulator.manipulate(asset.uri);
-      context.resize((asset.width ?? 0) >= (asset.height ?? 0) ? { width: MAX_SIDE } : { height: MAX_SIDE });
+      const context = ImageManipulator.manipulate(uri);
+      context.resize((info.width ?? 0) >= (info.height ?? 0) ? { width: MAX_SIDE } : { height: MAX_SIDE });
       const image = await context.renderAsync();
       const jpeg = await image.saveAsync({ format: SaveFormat.JPEG, compress: 0.85 });
       const small = new File(dir, file.name.replace(/\.\w+$/, '.jpg'));
@@ -41,6 +47,12 @@ export async function choosePhoto(source: 'camera' | 'library'): Promise<string 
       return small.uri;
     } catch { /* fall back to a plain copy */ }
   }
-  new File(asset.uri).copy(file);
+  new File(uri).copy(file);
   return file.uri;
+}
+
+/** Deletes a temporary camera frame, so a long scan does not fill the phone. */
+export function forgetFrame(uri: string): void {
+  if (typeof document !== 'undefined' || !uri.startsWith('file:')) return;
+  try { new File(uri).delete(); } catch { /* already gone */ }
 }

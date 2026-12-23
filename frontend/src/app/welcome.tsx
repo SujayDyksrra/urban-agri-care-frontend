@@ -1,3 +1,4 @@
+import { t } from '../i18n';
 import { useEffect, useState } from 'react';
 import { BackHandler, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -39,7 +40,7 @@ export default function Welcome() {
   return <SafeAreaView style={s.safe} edges={['top', 'bottom', 'left', 'right']}>
     <View style={s.top}>
       <Text style={s.count}>{index + 1} / {steps.length}</Text>
-      {last ? <View /> : <Pressable accessibilityRole="button" onPress={() => void finish('/')} hitSlop={10}><Text style={s.skip}>Skip</Text></Pressable>}
+      {last ? <View /> : <Pressable accessibilityRole="button" onPress={() => void finish('/')} hitSlop={10}><Text style={s.skip}>{t('Skip')}</Text></Pressable>}
     </View>
 
     <FadeIn key={index} style={s.body}>
@@ -47,19 +48,20 @@ export default function Welcome() {
         <View style={s.circle}><Icon name={step.icon} size={84} color={theme.primary} /></View>
         <View style={s.badge}><Icon name={step.badge} size={26} color="#fff" /></View>
       </View>
-      <Text style={s.title}>{step.title}</Text>
-      <Text style={s.text}>{step.text}</Text>
+      <Text style={s.title}>{t(step.title)}</Text>
+      <Text style={s.text}>{t(step.text)}</Text>
     </FadeIn>
 
-    <View style={s.dots}>{steps.map((item, i) => <Pressable key={item.title} accessibilityRole="button" accessibilityLabel={`Step ${i + 1}`} onPress={() => setIndex(i)} hitSlop={8}><View style={[s.dot, i === index && s.dotOn]} /></Pressable>)}</View>
+    <View style={s.dots}>{steps.map((item, i) => <Pressable key={item.title} accessibilityRole="button" accessibilityLabel={t('Step {n}', { n: i + 1 })} onPress={() => setIndex(i)} hitSlop={8}><View style={[s.dot, i === index && s.dotOn]} /></Pressable>)}</View>
 
     <View style={s.actions}>
       {last ? <>
-        <PressScale accessibilityRole="button" onPress={() => void finish('/scan')} style={s.primary}><Icon name="scan" size={22} color="#fff" /><Text style={s.primaryText}>Scan my first leaf</Text></PressScale>
-        <Pressable accessibilityRole="button" onPress={() => void finish('/')} style={s.secondary}><Text style={s.secondaryText}>Look around first</Text></Pressable>
+        <Pressable accessibilityRole="link" onPress={() => router.push('/terms')} hitSlop={8}><Text style={s.note}>{t('Leaf photos are sent to our server to be checked.')} <Text style={s.noteLink}>{t('Terms and privacy')}</Text></Text></Pressable>
+        <PressScale accessibilityRole="button" onPress={() => void finish('/scan')} style={s.primary}><Icon name="scan" size={22} color="#fff" /><Text style={s.primaryText}>{t('Scan my first leaf')}</Text></PressScale>
+        <Pressable accessibilityRole="button" onPress={() => void finish('/')} style={s.secondary}><Text style={s.secondaryText}>{t('Look around first')}</Text></Pressable>
       </> : <>
-        <PressScale accessibilityRole="button" onPress={() => setIndex(index + 1)} style={s.primary}><Text style={s.primaryText}>Next</Text><Icon name="arrow-forward" size={22} color="#fff" /></PressScale>
-        {index > 0 ? <Pressable accessibilityRole="button" onPress={() => setIndex(index - 1)} style={s.secondary}><Text style={s.secondaryText}>Back</Text></Pressable> : <View style={s.secondary} />}
+        <PressScale accessibilityRole="button" onPress={() => setIndex(index + 1)} style={s.primary}><Text style={s.primaryText}>{t('Next')}</Text><Icon name="arrow-forward" size={22} color="#fff" /></PressScale>
+        {index > 0 ? <Pressable accessibilityRole="button" onPress={() => setIndex(index - 1)} style={s.secondary}><Text style={s.secondaryText}>{t('Back')}</Text></Pressable> : <View style={s.secondary} />}
       </>}
     </View>
   </SafeAreaView>;
@@ -83,5 +85,7 @@ const s = themed(() => StyleSheet.create({
   primary: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10, minHeight: 58, borderRadius: 18, backgroundColor: theme.primary, ...shadow },
   primaryText: { fontFamily: font.bold, fontSize: 18, color: '#fff' },
   secondary: { minHeight: 48, alignItems: 'center', justifyContent: 'center' },
+  note: { fontFamily: font.regular, fontSize: type.small, color: theme.muted, textAlign: 'center', marginBottom: 8 },
+  noteLink: { fontFamily: font.semibold, color: theme.primary, textDecorationLine: 'underline' },
   secondaryText: { fontFamily: font.semibold, fontSize: type.body, color: theme.muted },
 }));

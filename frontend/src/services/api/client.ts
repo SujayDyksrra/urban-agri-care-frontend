@@ -1,18 +1,26 @@
 import type { Candidate } from '../../types/models';
-import { shortDetail } from './messages';
+import { t } from '../../i18n';
+import { apiMessage, shortDetail } from './messages';
+import { isScanCrop, type ScanCrop } from '../plants/crops';
 
-export type ApiErrorCode = 'configuration' | 'timeout' | 'network' | 'missing' | 'image' | 'unavailable' | 'server' | 'http' | 'non-json' | 'format' | 'cancelled';
+export type ApiErrorCode = 'configuration' | 'timeout' | 'network' | 'missing' | 'image' | 'unavailable' | 'busy' | 'server' | 'http' | 'non-json' | 'format' | 'cancelled';
+export type PlantPhoto = { url: string; author: string; license: string };
 /** A leaf outside the supported crops, named by the backend (Pl@ntNet). Name only: no diagnosis, care or saving. */
 export type OtherPlant = {
   commonName: string; scientificName: string; family: string; confidence: 'high' | 'medium' | 'low';
   /** 0..1 from Pl@ntNet, when given. */
   score?: number;
   /** Pl@ntNet's next guesses. */
-  alternatives: { commonName: string; scientificName: string; score?: number }[];
+  alternatives: { commonName: string; scientificName: string; score?: number; photos: PlantPhoto[] }[];
+  /** Example photos of the plant, to compare with. */
+  photos: PlantPhoto[];
 };
 
+/** Why a photo got no diagnosis: not a leaf at all, or nobody knows which plant it is (with the likeliest ones). */
+export type PhotoReason = { kind: 'not_leaf' } | { kind: 'which_plant'; likely: ScanCrop[] };
+
 export class ApiError extends Error {
-  constructor(public code: ApiErrorCode, message: string, public status?: number, public plant?: OtherPlant, public candidates?: Candidate[], public tips?: RetakeTip[]) { super(message); }
+  constructor(public code: ApiErrorCode, message: string, public status?: number, public plant?: OtherPlant, public candidates?: Candidate[], public tips?: RetakeTip[], public why?: PhotoReason) { super(message); }
 }
 
 const isCandidate = (value: unknown): value is Candidate => !!value && typeof value === 'object'
@@ -43,20 +51,38 @@ export function errorCandidates(raw: string): Candidate[] | undefined {
   } catch { return undefined; }
 }
 
+/** Why the backend held back, for the answers the app has its own screen for. */
+export function errorReason(raw: string): PhotoReason | undefined {
+  try {
+    const data = JSON.parse(raw) as { reason?: unknown; likely_crops?: unknown };
+    if (data.reason === 'not_leaf') return { kind: 'not_leaf' };
+    if (data.reason === 'which_plant') return { kind: 'which_plant', likely: (Array.isArray(data.likely_crops) ? data.likely_crops : []).filter(isScanCrop) };
+    return undefined;
+  } catch { return undefined; }
+}
+
 /** The `plant` the backend adds to a 422 when it could name a leaf it does not diagnose. */
 export function errorPlant(raw: string): OtherPlant | undefined {
-  try {
-    const plant = (JSON.parse(raw) as { plant?: Record<string, unknown> }).plant;
-    if (!plant || typeof plant.common_name !== 'string' || !plant.common_name.trim()) return undefined;
-    const text = (value: unknown) => (typeof value === 'string' ? value.trim() : '');
-    const score = (value: unknown) => (typeof value === 'number' && value >= 0 && value <= 1 ? value : undefined);
-    const confidence = plant.confidence === 'high' || plant.confidence === 'medium' ? plant.confidence : 'low';
-    const alternatives = (Array.isArray(plant.alternatives) ? plant.alternatives : [])
-      .filter((a): a is Record<string, unknown> => !!a && typeof a === 'object' && !!text((a as Record<string, unknown>).common_name))
-      .slice(0, 2)
-      .map((a) => ({ commonName: text(a.common_name), scientificName: text(a.scientific_name), score: score(a.score) }));
-    return { commonName: plant.common_name.trim(), scientificName: text(plant.scientific_name), family: text(plant.family), confidence, score: score(plant.score), alternatives };
-  } catch { return undefined; }
+  try { return adaptPlant((JSON.parse(raw) as { plant?: unknown }).plant); } catch { return undefined; }
+}
+
+const text = (value: unknown) => (typeof value === 'string' ? value.trim() : '');
+const score = (value: unknown) => (typeof value === 'number' && value >= 0 && value <= 1 ? value : undefined);
+/** Example photos of a plant from Pl@ntNet, with the credit they must be shown with. Only https pictures are kept. */
+const adaptPhotos = (value: unknown): PlantPhoto[] => (Array.isArray(value) ? value : [])
+  .filter((p): p is Record<string, unknown> => !!p && typeof p === 'object' && /^https:\/\//.test(text((p as Record<string, unknown>).url)))
+  .map((p) => ({ url: text(p.url), author: text(p.author), license: text(p.license) }));
+
+/** A plant named by Pl@ntNet, or undefined when the answer has no name. */
+export function adaptPlant(value: unknown): OtherPlant | undefined {
+  const plant = value && typeof value === 'object' ? value as Record<string, unknown> : undefined;
+  if (!plant || !text(plant.common_name)) return undefined;
+  const confidence = plant.confidence === 'high' || plant.confidence === 'medium' ? plant.confidence : 'low';
+  const alternatives = (Array.isArray(plant.alternatives) ? plant.alternatives : [])
+    .filter((a): a is Record<string, unknown> => !!a && typeof a === 'object' && !!text((a as Record<string, unknown>).common_name))
+    .slice(0, 2)
+    .map((a) => ({ commonName: text(a.common_name), scientificName: text(a.scientific_name), score: score(a.score), photos: adaptPhotos(a.photos) }));
+  return { commonName: text(plant.common_name), scientificName: text(plant.scientific_name), family: text(plant.family), confidence, score: score(plant.score), alternatives, photos: adaptPhotos(plant.photos) };
 }
 
 export const apiBaseUrl = process.env.EXPO_PUBLIC_API_BASE_URL?.replace(/\/$/, '') ?? '';
@@ -73,37 +99,32 @@ export function errorDetail(raw: string): string | undefined {
   } catch { return undefined; }
 }
 
-/** Maps a failed backend status to an error code. 400/413/415/422 are about the uploaded image. */
-export function errorForStatus(status: number, detail?: string, plant?: OtherPlant, candidates?: Candidate[], tips?: RetakeTip[]): ApiError {
-  // Messages stay short: the backend's long ones are shortened, and server faults get one plain line (details go to the log).
+/**
+ * Maps a failed backend status to an error code. 400/413/415/422 are about the uploaded image. Messages stay short:
+ * the backend's long ones are shortened, and server faults get one plain line (details go to the log).
+ */
+export function errorForStatus(status: number, detail?: string, plant?: OtherPlant, candidates?: Candidate[], tips?: RetakeTip[], why?: PhotoReason): ApiError {
   if (status === 404) return new ApiError('missing', detail ? shortDetail(detail) : 'Not found.', 404);
-  if ([400, 413, 415, 422].includes(status)) return new ApiError('image', detail ? shortDetail(detail) : 'Could not check this photo. Try again.', status, status === 422 ? plant : undefined, status === 422 ? candidates : undefined, status === 422 ? tips : undefined);
+  if ([400, 413, 415, 422].includes(status)) {
+    const judged = status === 422;
+    return new ApiError('image', detail ? shortDetail(detail) : 'Could not check this photo. Try again.', status, judged ? plant : undefined, judged ? candidates : undefined, judged ? tips : undefined, judged ? why : undefined);
+  }
+  if (status === 429) return new ApiError('busy', 'Too many checks. Wait a minute and try again.', 429);
   if (status === 503) return new ApiError('unavailable', 'Server busy. Try again soon.', 503);
   return new ApiError(status >= 500 ? 'server' : 'http', 'Server error. Try again.', status);
 }
 
-// export async function requestJson(path: string, init: RequestInit = {}, signal?: AbortSignal, timeout = timeoutMs): Promise<unknown> {
-//   if (!apiBaseUrl) throw new ApiError('configuration', 'Set EXPO_PUBLIC_API_BASE_URL to a phone-reachable backend URL.');
-//   const controller = new AbortController();
-//   let timedOut = false;
-//   const abort = () => controller.abort();
-//   signal?.addEventListener('abort', abort, { once: true });
-//   const timer = setTimeout(() => { timedOut = true; controller.abort(); }, timeout);
-//   try {
-//     const response = await fetch(`${apiBaseUrl}${path}`, { ...init, signal: controller.signal });
-//     const raw = await response.text();
-//     if (!response.ok) throw errorForStatus(response.status, errorDetail(raw));
-//     try { return JSON.parse(raw); } catch { throw new ApiError('non-json', 'Backend returned a non-JSON response.'); }
-//   } catch (error) {
-//     if (error instanceof ApiError) throw error;
-//     if (timedOut) throw new ApiError('timeout', 'The request timed out.');
-//     if (signal?.aborted) throw new ApiError('cancelled', 'Request cancelled.');
-//     throw new ApiError('network', 'Cannot reach the backend. Check the phone and server network.');
-//   } finally {
-//     clearTimeout(timer);
-//     signal?.removeEventListener('abort', abort);
-//   }
-// }
+/** The words for a failed request, in the app language. Never a code or a technical message. */
+export function errorText(cause: unknown): string {
+  if (cause instanceof ApiError) return apiMessage(cause.message);
+  return t('Something went wrong. Try again.');
+}
+
+/** Opens a connection early, so a sleeping server is awake by the time a photo is taken. Failures don't matter. */
+export function wakeServer(): void {
+  if (!apiBaseUrl || apiMode !== 'live') return;
+  void fetch(`${apiBaseUrl}/health`).catch(() => undefined);
+}
 
 export async function requestJson(path: string, init: RequestInit = {}, signal?: AbortSignal, timeout = timeoutMs): Promise<unknown> {
   if (!apiBaseUrl) throw new ApiError('configuration', 'Set EXPO_PUBLIC_API_BASE_URL to a phone-reachable backend URL.');
@@ -115,7 +136,7 @@ export async function requestJson(path: string, init: RequestInit = {}, signal?:
   try {
     const response = await fetch(`${apiBaseUrl}${path}`, { ...init, signal: controller.signal });
     const raw = await response.text();
-    if (!response.ok) throw errorForStatus(response.status, errorDetail(raw), errorPlant(raw), errorCandidates(raw), errorTips(raw));
+    if (!response.ok) throw errorForStatus(response.status, errorDetail(raw), errorPlant(raw), errorCandidates(raw), errorTips(raw), errorReason(raw));
     try { return JSON.parse(raw); } catch { throw new ApiError('non-json', 'Server error. Try again.'); }
   } catch (error) {
     // A photo the backend turned away (not a leaf, another plant…) is an answer, not a failure: don't log it as an error.

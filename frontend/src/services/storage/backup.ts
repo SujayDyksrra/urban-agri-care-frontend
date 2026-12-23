@@ -1,3 +1,4 @@
+import { t } from '../../i18n';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Directory, File, Paths } from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
@@ -45,13 +46,13 @@ export async function shareBackupFile(name: string, json: string): Promise<void>
   const file = new File(Paths.cache, name);
   if (!file.exists) file.create();
   file.write(json);
-  if (await Sharing.isAvailableAsync()) await Sharing.shareAsync(file.uri, { mimeType: 'application/json', dialogTitle: 'Save your Urban Agri-Care backup', UTI: 'public.json' });
+  if (await Sharing.isAvailableAsync()) await Sharing.shareAsync(file.uri, { mimeType: 'application/json', dialogTitle: t('Save your Urban Agri-Care backup'), UTI: 'public.json' });
 }
 
 /** Backups saved inside the app, newest first. */
 export async function listBackups(): Promise<SavedBackup[]> {
   return (await stored()).map((item, index) => {
-    let summary = 'Unreadable backup';
+    let summary = t('Unreadable backup');
     try { summary = backupSummary(parseBackup(item.json).data); } catch { /* keep the label */ }
     return { id: idOf(item, index), name: item.name, createdAt: item.createdAt, summary };
   });
@@ -66,11 +67,18 @@ export async function readBackup(id: string): Promise<LocalData> {
 
 /** Removes one saved backup from the app. */
 export async function deleteBackup(id: string): Promise<void> {
-  await AsyncStorage.setItem(KEY, JSON.stringify((await stored()).filter((backup, index) => idOf(backup, index) !== id)));
+  const left = (await stored()).filter((backup, index) => idOf(backup, index) !== id);
+  await AsyncStorage.setItem(KEY, JSON.stringify(left));
+  dropUnusedPhotoCopies(left);
 }
 
-/** Web only: lets the user pick a backup file they downloaded earlier. Resolves null if they cancel. */
-export function pickBackupFileOnWeb(): Promise<LocalData | null> {
+/** Lets the user pick a backup file they shared or downloaded earlier. Resolves null if they cancel. */
+export async function pickBackupFile(): Promise<LocalData | null> {
+  if (typeof document === 'undefined') {
+    // Every file type: phones often do not know that a .json from chat or email is JSON.
+    const picked = await File.pickFileAsync({ mimeTypes: ['*/*'] });
+    return picked.canceled ? null : parseBackup(await picked.result.text()).data;
+  }
   return new Promise((resolve, reject) => {
     const input = document.createElement('input'); input.type = 'file'; input.accept = 'application/json,.json';
     input.onchange = () => {
@@ -100,6 +108,15 @@ function keepPhotos(data: LocalData) {
       try { const source = new File(uri); const copy = new File(dir, nameOf(uri)); if (source.exists && !copy.exists) source.copy(copy); } catch { /* skip this photo */ }
     });
   } catch { /* photos are optional in a backup */ }
+}
+
+/** Deletes the photo copies that no remaining backup needs, so deleting a backup really removes its photos. */
+function dropUnusedPhotoCopies(left: StoredBackup[]) {
+  if (typeof document !== 'undefined') return;
+  try {
+    const needed = new Set(left.flatMap((item) => photoFiles(parseBackup(item.json).data).map(nameOf)));
+    photoBackupDir().list().forEach((file) => { if (file instanceof File && !needed.has(nameOf(file.uri))) file.delete(); });
+  } catch { /* a backup that cannot be read keeps every copy */ }
 }
 
 /**

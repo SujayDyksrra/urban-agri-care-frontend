@@ -38,7 +38,7 @@
         "expo-image-picker",
         {
           "photosPermission": "Urban Agri-Care opens your photos so you can check a leaf picture you already took.",
-          "cameraPermission": "Urban Agri-Care uses the camera to check your plant's leaves, including the live scan.",
+          "cameraPermission": "Urban Agri-Care uses the camera to check your plant's leaves and to tell you which plant it is.",
           "microphonePermission": false
         }
       ],
@@ -52,7 +52,7 @@
       [
         "expo-camera",
         {
-          "cameraPermission": "Urban Agri-Care uses the camera to check your plant's leaves, including the live scan.",
+          "cameraPermission": "Urban Agri-Care uses the camera to check your plant's leaves and to tell you which plant it is.",
           "recordAudioAndroid": false,
           "microphonePermission": false
         }

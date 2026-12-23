@@ -145,15 +145,15 @@ def heatmap_for(image_bytes, label):
     """The ``heatmap`` field of a /diagnose answer, or None (off, or it failed).
 
     ``label`` is the answer the classifier gave (a treatments.json key); the map
-    is drawn for that class, and only if this run of the model agrees with it.
+    is drawn for that class (the answer can differ from the model's own first
+    choice when the plant is known).
     """
     if not USE_HEATMAP:
         return None
     try:
-        cam, k = class_activation_map(image_bytes)
         names = classifier._load_models()["disease_names"]
-        if classifier.MODEL_TO_TREATMENT_LABEL.get(names[k]) != label:
-            return None
+        labels = [classifier.MODEL_TO_TREATMENT_LABEL[name] for name in names]
+        cam, _ = class_activation_map(image_bytes, labels.index(label))
         jpeg = overlay(image_bytes, cam)
     except Exception:  # A missing heatmap must never fail a diagnosis.
         return None

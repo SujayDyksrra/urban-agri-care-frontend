@@ -1,7 +1,10 @@
 
 import io
 import json
+import logging
 import re
+import time
+from collections import defaultdict, deque
 from pathlib import Path
 import os
 from openai import OpenAI
@@ -10,11 +13,11 @@ from typing import List, Literal, Optional
 from pydantic import BaseModel, Field
 from dotenv import load_dotenv
 
-from fastapi import FastAPI, File, HTTPException, Query, UploadFile
+from fastapi import Depends, FastAPI, File, HTTPException, Query, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-from PIL import Image, UnidentifiedImageError
+from PIL import Image, ImageOps, UnidentifiedImageError
 
 from services import (
     DiagnosisUnavailableError,
@@ -25,15 +28,17 @@ from services import (
     diagnose_image,
 )
 from classifier import NOT_A_LEAF_MESSAGE, NOT_SURE_MESSAGE, UNSUPPORTED_LEAF_MESSAGE
-from plant_id import identify_plant
+from plant_id import MAX_IMAGES, identify_plant
 from heatmap import heatmap_for
 from severity import severity_for
 from explain import explanation_for
-from retake import TIP_TEXT, photo_tips, retake_tips
+from retake import PROBLEM_TEXT, TIP_TEXT, photo_problem, photo_tips, retake_tips
 import classifier
+import field_head
 import leaf_topic
 
 load_dotenv()
+log = logging.getLogger(__name__)
 
 BASE_DIR = Path(__file__).resolve().parent
 TREATMENTS_FILE = BASE_DIR / "treatments.json"
@@ -61,6 +66,32 @@ app.add_middleware(
 
 ALLOWED_TYPES = {"image/jpeg", "image/png", "image/webp"}
 MAX_FILE_SIZE = 10 * 1024 * 1024  # 10 MB
+# A small file can hold a huge picture that fills the server's memory once opened. JPEGs can be opened at a reduced
+# size, so big phone photos are fine; other formats can't, so their limit is lower.
+MAX_PIXELS = {"JPEG": 110_000_000}
+MAX_PIXELS_OTHER = 26_000_000
+MAX_SIDE = 2048  # Bigger photos are shrunk once here, so every later step stays small.
+
+# Requests per minute from one address, so nobody can use up the free AI and Pl@ntNet quotas.
+RATE_LIMITS = {"photo": 60, "frame": 90, "identify": 20, "ai": 20}
+_requests = defaultdict(deque)
+
+
+def rate_limit(kind):
+    def check(request: Request):
+        # Render puts the caller's address first in X-Forwarded-For.
+        forwarded = request.headers.get("x-forwarded-for", "").split(",")[0].strip()
+        address = forwarded or (request.client.host if request.client else "unknown")
+        now = time.monotonic()
+        if len(_requests) > 5000:
+            _requests.clear()
+        seen = _requests[(kind, address)]
+        while seen and now - seen[0] > 60:
+            seen.popleft()
+        if len(seen) >= RATE_LIMITS[kind]:
+            raise HTTPException(status_code=429, detail="Too many requests. Please wait a minute and try again.")
+        seen.append(now)
+    return Depends(check)
 
 
 def load_treatments():
@@ -132,19 +163,28 @@ async def read_upload(file: UploadFile) -> bytes:
             detail="Image must be 10 MB or smaller."
         )
 
+    return await run_in_threadpool(checked_photo, image_bytes)
+
+
+def checked_photo(image_bytes):
+    """The photo once it is known to be a real image of a safe size; very large photos come back smaller."""
+    bad = HTTPException(status_code=400, detail="The uploaded file is not a valid image.")
     try:
         with Image.open(io.BytesIO(image_bytes)) as image:
+            pixels, longest, kind = image.width * image.height, max(image.size), image.format
+            if pixels > MAX_PIXELS.get(kind, MAX_PIXELS_OTHER):
+                raise HTTPException(status_code=413, detail="This image is too large. Please choose a smaller photo.")
             image.verify()
-    except (
-        UnidentifiedImageError,
-        OSError,
-        Image.DecompressionBombError
-    ):
-        raise HTTPException(
-            status_code=400,
-            detail="The uploaded file is not a valid image."
-        ) from None
-    return image_bytes
+        if longest <= MAX_SIDE:
+            return image_bytes
+        with Image.open(io.BytesIO(image_bytes)) as image:
+            image.draft("RGB", (MAX_SIDE, MAX_SIDE))
+            image.thumbnail((MAX_SIDE, MAX_SIDE))
+            out = io.BytesIO()
+            ImageOps.exif_transpose(image).convert("RGB").save(out, "JPEG", quality=92)
+            return out.getvalue()
+    except (UnidentifiedImageError, OSError, SyntaxError, ValueError, Image.DecompressionBombError):
+        raise bad from None
 
 
 def second_opinion(top):
@@ -156,18 +196,138 @@ def second_opinion(top):
     ]
 
 
-@app.post("/diagnose")
+# --- Photo checks and diagnosis when the app asks "Which plant is this?" ---------------------------------
+
+UNKNOWN = "unknown"
+NOT_A_LEAF_GALLERY_MESSAGE = "This photo doesn't look like a plant leaf. Choose another photo, or check it anyway."
+WHICH_PLANT_MESSAGE = "We can't tell which plant this is. Pick the closest one, and the AI will compare only that plant's diseases."
+# Without the plant, the model's own percentage is far too high on real field photos (13% of its top answers were right
+# on PlantDoc), so a best guess given without knowing the plant never claims more than this. The app shows it as Uncertain.
+UNKNOWN_PLANT_MAX_CONFIDENCE = 0.5
+
+
+def really_not_a_leaf(image_bytes):
+    """True when the photo is not a plant. The gate model turns away about 2% of real leaves, so Pl@ntNet has the last word."""
+    if classifier.looks_like(image_bytes) != "not_leaf":
+        return False
+    plant = identify_plant(image_bytes)
+    return plant is None or not plant["is_leaf"] or not plant["common_name"]
+
+
+def not_a_leaf_response(gallery):
+    return JSONResponse(status_code=422, content={
+        "detail": NOT_A_LEAF_GALLERY_MESSAGE if gallery else NOT_A_LEAF_MESSAGE, "supported": False, "reason": "not_leaf"})
+
+
+@app.post("/photo-check", dependencies=[rate_limit("photo")])
+async def photo_check(file: UploadFile = File(...), source: str = Query("camera")):
+    """Is this photo worth diagnosing? Asked before the plant question, so nobody answers it for a bad photo.
+
+    ``status``: ``ok``, ``not_leaf`` or ``retake`` (camera only, with ``problem`` naming the one thing to fix).
+    """
+    image_bytes = await read_upload(file)
+    gallery = source == "gallery"
+    if await run_in_threadpool(really_not_a_leaf, image_bytes):
+        return {"status": "not_leaf", "message": NOT_A_LEAF_GALLERY_MESSAGE if gallery else NOT_A_LEAF_MESSAGE, "retake_tips": []}
+    problem = None if gallery else await run_in_threadpool(photo_problem, image_bytes)
+    # "Move closer" makes no sense for a photo with no leaf in it at all.
+    if problem == "leaf_too_small" and await run_in_threadpool(classifier.looks_like, image_bytes) == "not_leaf":
+        return {"status": "not_leaf", "message": NOT_A_LEAF_MESSAGE, "retake_tips": []}
+    if problem:
+        return {"status": "retake", "problem": problem, "message": PROBLEM_TEXT[problem], "retake_tips": [problem]}
+    return {"status": "ok", "message": "", "retake_tips": []}
+
+
+def answer_or_none(image_bytes):
+    """The model's own answer under the strict policy, or None. Used when nobody has named the plant."""
+    try:
+        return diagnose_image(image_bytes)
+    except LowQualityImageError:
+        return None
+
+
+def which_plant_response(top, likely):
+    return JSONResponse(status_code=422, content={
+        "detail": WHICH_PLANT_MESSAGE, "supported": True, "reason": "which_plant", "ask_crop": True,
+        "likely_crops": likely, "second_opinion": second_opinion(top), "retake_tips": [], "retake_tip_text": []})
+
+
+GROUP_CROPS = {"capsicum": ["Chilli", "Pepper,_bell"], "tomato": ["Tomato"], "potato": ["Potato"], "rice": ["Rice"]}
+
+
+async def diagnose_with_plant(image_bytes, crop, gallery, force):
+    """(diagnosis, None) or (None, response) when the app says which plant it is, or that nobody knows.
+
+    A known plant always gets an answer. For an unknown one, Pl@ntNet and the model work it out together; if they
+    can't, the app is told to ask, with the likeliest plants first, and ``force`` gives the best guess anyway.
+    """
+    if not force and await run_in_threadpool(really_not_a_leaf, image_bytes):
+        return None, not_a_leaf_response(gallery)
+
+    if crop != UNKNOWN:
+        if not force and await run_in_threadpool(classifier.looks_like, image_bytes) == "other_plant_leaf":
+            plant = await run_in_threadpool(identify_plant, image_bytes)
+            if plant and plant["is_leaf"] and plant["confidence"] == "high" and plantnet_group(plant) == "":
+                return None, await unsupported_leaf_response(image_bytes, UNSUPPORTED_LEAF_MESSAGE, plant)
+        return await run_in_threadpool(classifier.predict_known_crop, image_bytes, [crop]), None
+
+    plant = await run_in_threadpool(identify_plant, image_bytes)
+    own = await run_in_threadpool(answer_or_none, image_bytes)
+    guess = await run_in_threadpool(classifier.predict_known_crop, image_bytes, list(field_head.CROPS))
+    top = guess["details"]["top_predictions"]
+    own_group = LABEL_GROUP.get(own["label"].split("___", 1)[0]) if own else None
+    group = plantnet_group(plant) if plant and plant["is_leaf"] else None
+
+    if own and (group == own_group or (group is None and own_group != "capsicum")):
+        return own, None
+    if group == "" and plant["confidence"] == "high" and not force:
+        return None, await unsupported_leaf_response(image_bytes, UNSUPPORTED_LEAF_MESSAGE, plant)
+    model_group = LABEL_GROUP[top[0]["label"].split("___", 1)[0]]
+    if group:
+        # Pl@ntNet often mixes up tomato and potato leaves: if the model says the other one, only a sure Pl@ntNet settles it.
+        mixed_up = {group, own_group or model_group} == {"tomato", "potato"}
+        if mixed_up and own:
+            return own, None
+        if not mixed_up or plant["confidence"] == "high":
+            return await run_in_threadpool(classifier.predict_known_crop, image_bytes, GROUP_CROPS[group]), None
+    if force:
+        guess["confidence"] = min(guess["confidence"], UNKNOWN_PLANT_MAX_CONFIDENCE)
+        return guess, None
+    likely = []
+    for name in [group, model_group] + [LABEL_GROUP[t["label"].split("___", 1)[0]] for t in top]:
+        likely += [c for c in GROUP_CROPS.get(name, []) if c not in likely]
+    return None, which_plant_response(top, likely)
+
+
+@app.post("/diagnose", dependencies=[rate_limit("photo")])
 async def diagnose_leaf(
     file: UploadFile = File(...),
     source: str = Query("camera"),
+    crop: Optional[Literal["Chilli", "Pepper,_bell", "Potato", "Rice", "Tomato", "unknown"]] = Query(None),
+    force: bool = Query(False),
 ):
+    """Diagnose a leaf photo.
+
+    ``crop``: the plant the user picked, or ``unknown``. ``force``: the user asked for an answer in any case. App builds
+    from before the plant question send neither and keep the older rules below.
+    """
     image_bytes = await read_upload(file)
+    if crop is not None:
+        try:
+            diagnosis, response = await diagnose_with_plant(image_bytes, crop, source == "gallery", force)
+        except LowQualityImageError as error:
+            raise HTTPException(status_code=422, detail=str(error)) from error
+        except Exception:
+            log.exception("diagnosis failed")
+            raise HTTPException(status_code=500, detail="The image could not be processed.") from None
+        return response if response is not None else await diagnosis_response(image_bytes, diagnosis)
     # A gallery photo can't be retaken: answer it like before the strict answer policy, and when even that
     # isn't sure, offer the best guesses instead of retake tips.
     gallery = source == "gallery"
 
     try:
-        diagnosis = diagnose_image(image_bytes, strict=False) if gallery else diagnose_image(image_bytes)
+        diagnosis = (await run_in_threadpool(diagnose_image, image_bytes, strict=False) if gallery
+                     else await run_in_threadpool(diagnose_image, image_bytes))
     except UnsupportedLeafError as error:
         # A leaf, but not of a plant we diagnose: try to at least name it.
         return await unsupported_leaf_response(image_bytes, str(error))
@@ -202,7 +362,11 @@ async def diagnose_leaf(
     mismatch = await plant_mismatch(image_bytes, label, strict=not gallery)
     if mismatch is not None:
         return mismatch
+    return await diagnosis_response(image_bytes, diagnosis)
 
+
+async def diagnosis_response(image_bytes, diagnosis):
+    label = diagnosis["label"]
     treatments = load_treatments()
     treatment = treatments.get(label)
 
@@ -348,11 +512,13 @@ def live_needs_full_check(label):
             and LABEL_GROUP.get(label.split("___", 1)[0]) == "capsicum")
 
 
-@app.post("/diagnose/live")
+@app.post("/diagnose/live", dependencies=[rate_limit("photo")])
 async def diagnose_live(
     file: UploadFile = File(...)
 ):
-    """Quick answer for the live camera: only the model, no heatmap, severity or Pl@ntNet.
+    """The live disease scan of app builds before "What plant is this?" (/identify) replaced it.
+
+    Quick answer: only the model, no heatmap, severity or Pl@ntNet.
 
     Always HTTP 200 for a readable photo, with ``status``:
     ``ok`` (``label``, ``confidence``, ``top_predictions``), ``not_sure`` (``top_predictions``: the
@@ -447,14 +613,65 @@ async def unsupported_leaf_response(image_bytes, fallback_message, plant=None):
     )
 
 
+# --- "What plant is this?": the live camera names any plant ------------------------------------------------
+
+@app.post("/identify", dependencies=[rate_limit("identify")])
+async def identify(
+    file: UploadFile = File(...),
+    more: Optional[List[UploadFile]] = File(None),
+    organ: Literal["auto", "leaf", "flower", "fruit", "bark"] = Query("leaf"),
+):
+    """Name the plant in a photo with Pl@ntNet. HTTP 200 with ``status``:
+
+    ``named`` (``plant``, and ``crop`` when it is one of the plants we diagnose), ``not_leaf``, ``unknown`` (a plant, but
+    Pl@ntNet can't name it; ``problem`` when the light or focus is the likely reason) or ``unavailable`` (no key,
+    today's free quota is used up, or Pl@ntNet did not answer).
+
+    ``more`` takes extra photos of the same plant (up to five in all are read together) and ``organ`` what they show.
+    """
+    image_bytes = await read_upload(file)
+    extra = [await read_upload(photo) for photo in (more or [])[:MAX_IMAGES - 1]]
+    plant = await run_in_threadpool(identify_plant, image_bytes, extra, organ, True)
+    if plant is None:
+        return {"status": "unavailable", "message": "Plant naming is not available right now. The daily limit may be used up. Please try again later."}
+    if not plant["is_leaf"]:
+        return {"status": "not_leaf", "message": "This is not a plant or a leaf."}
+    problem = await run_in_threadpool(photo_problem, image_bytes)
+    if not plant["common_name"]:
+        return {"status": "unknown", "problem": problem, "message": PROBLEM_TEXT.get(problem, "This looks like a plant, but we can't tell which one.")}
+    group = plantnet_group(plant)
+    return {
+        "status": "named", "message": "", "problem": problem,
+        "crop": GROUP_CROPS[group][0] if group and len(GROUP_CROPS[group]) == 1 else None,
+        "supported": bool(group),
+        "plant": {key: plant.get(key) for key in ("common_name", "scientific_name", "family", "confidence", "score", "alternatives", "photos")},
+    }
+
+
+@app.post("/frame-check", dependencies=[rate_limit("frame")])
+async def frame_check(file: UploadFile = File(...)):
+    """Quick check of one live camera frame, on our own server only (no Pl@ntNet quota): is there a leaf, and is the photo clear?"""
+    image_bytes = await read_upload(file)
+    kind = await run_in_threadpool(classifier.looks_like, image_bytes)
+    problem = await run_in_threadpool(photo_problem, image_bytes)
+    # Too dark or blurred comes first: the leaf check can't be trusted on such a frame.
+    if problem in ("too_dark", "too_bright", "blurry"):
+        return {"status": "problem", "problem": problem}
+    if kind == "not_leaf":
+        return {"status": "not_leaf", "problem": None}
+    return {"status": "problem", "problem": problem} if problem else {"status": "ready", "problem": None}
+
+
 # Sujay's Generative AI Integration
 client = OpenAI(
     api_key=os.environ.get("GROQ_API_KEY") or "GROQ_API_KEY-not-set",
-    base_url="https://api.groq.com/openai/v1"
+    base_url="https://api.groq.com/openai/v1",
+    timeout=40,
+    max_retries=1,
 )
 
 class AIRequest(BaseModel):
-    disease_name: str
+    disease_name: str = Field(min_length=1, max_length=120)
     # Optional, from /diagnose's severity estimate; older app builds leave them out.
     severity: Optional[Literal["mild", "moderate", "severe"]] = None
     affected_percent: Optional[float] = None
@@ -475,14 +692,29 @@ def severity_sentence(request):
     return (f" The infection looks {request.severity}{share}; match the urgency and strength of the plan "
             f"to that severity.")
 
-@app.post("/ask-ai")
+CARE_SAFETY_RULES = (" Base the plan on the care record below when one is given. Do not invent product names or doses. "
+                     "If a chemical may be needed, say to follow the product label and ask a local agriculture officer first.")
+
+
+def care_record(disease_name):
+    """The knowledge-base text for a disease given by label or by readable name, or ""."""
+    wanted = re.sub(r"[^a-z]+", " ", disease_name.lower()).strip()
+    for label in load_treatments():
+        if wanted in (re.sub(r"[^a-z]+", " ", label.lower()).strip(), re.sub(r"[^a-z]+", " ", readable_label(label).lower()).strip()):
+            return treatment_text(label)
+    return ""
+
+
+@app.post("/ask-ai", dependencies=[rate_limit("ai")])
 async def get_advanced_ai_treatment(request: AIRequest):
+    record = care_record(request.disease_name)
     try:
-        response = client.chat.completions.create(
+        response = await run_in_threadpool(
+            client.chat.completions.create,
             model="openai/gpt-oss-20b",
             messages=[
-                {"role": "system", "content": "You are an expert botanist and agricultural advisor. Provide highly detailed, structured recovery plans for plant diseases. Use short paragraphs and concise bullet points optimized for readability on a mobile phone screen. Do not use wide data tables." + LANGUAGE_RULES.get(request.language or "en", "")},
-                {"role": "user", "content": f"An urban farmer uploaded a plant diagnosed with {request.disease_name}.{severity_sentence(request)} Provide a 3-step advanced organic treatment."}
+                {"role": "system", "content": "You are an expert botanist and agricultural advisor. Provide highly detailed, structured recovery plans for plant diseases. Use short paragraphs and concise bullet points optimized for readability on a mobile phone screen. Do not use wide data tables." + CARE_SAFETY_RULES + LANGUAGE_RULES.get(request.language or "en", "")},
+                {"role": "user", "content": f"An urban farmer uploaded a plant diagnosed with {request.disease_name}.{severity_sentence(request)} Provide a 3-step advanced organic treatment." + (f"\n\nCare record:\n{record}" if record else "")}
             ],
             temperature=0.7,
             max_tokens=2500
@@ -494,8 +726,9 @@ async def get_advanced_ai_treatment(request: AIRequest):
             "ai_solution": response.choices[0].message.content
         }
         
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"AI API Error: {str(e)}")
+    except Exception:
+        log.exception("AI care request failed")
+        raise HTTPException(status_code=503, detail="AI care is not available right now. Please try again later, or use Quick care.") from None
 
 
 # --- Leaf chat: questions about one scan, answered from that scan and its care guidance -------------
@@ -566,7 +799,7 @@ def chat_system_prompt(request: LeafChatRequest):
     )
 
 
-@app.post("/leaf-chat")
+@app.post("/leaf-chat", dependencies=[rate_limit("ai")])
 async def leaf_chat(request: LeafChatRequest):
     """Answer one question about a leaf scan, or politely refuse an off-topic one.
 
@@ -588,8 +821,9 @@ async def leaf_chat(request: LeafChatRequest):
             )
         )
         answer = (response.choices[0].message.content or "").strip()
-    except Exception as error:
-        raise HTTPException(status_code=503, detail=f"Leaf chat is not available right now: {error}") from None
+    except Exception:
+        log.exception("leaf chat request failed")
+        raise HTTPException(status_code=503, detail="Leaf chat is not available right now. Please try again later.") from None
 
     if not answer or answer.strip().strip(".").upper().startswith(OFF_TOPIC_TOKEN):
         return {"answer": leaf_topic.refusal("off_topic", language), "on_topic": False, "reason": "off_topic"}

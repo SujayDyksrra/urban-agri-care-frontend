@@ -3,7 +3,7 @@ import type { ImageSourcePropType } from 'react-native';
 /** One example photo per class, from the training dataset (resized to 320 px), for the Disease Guide. */
 export const guideImages: Record<string, ImageSourcePropType> = {
   'Chilli___Anthracnose': require('../../assets/guide/chilli-anthracnose.jpg'),
-  'Chilli___Damping_Off': require('../../assets/guide/chilli-damping_off.jpg'),
+  // No photo for Chilli___Damping_Off: the dataset's picture carries a stock photo watermark. The guide shows the crop icon.
   'Chilli___Leaf_Curl_Virus': require('../../assets/guide/chilli-leaf_curl_virus.jpg'),
   'Chilli___Leaf_Spot': require('../../assets/guide/chilli-leaf_spot.jpg'),
   'Chilli___Veinal_Mottle_Virus': require('../../assets/guide/chilli-veinal_mottle_virus.jpg'),

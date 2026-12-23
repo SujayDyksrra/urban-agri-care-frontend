@@ -1,5 +1,6 @@
 import type { ScheduleSlot } from '../../types/models';
 import { t } from '../../i18n';
+import { careText } from '../care/careText';
 
 /** One day of the Open-Meteo forecast. */
 export type WeatherDay = { date: string; rainMm: number; rainChance: number; humidity: number; tempMax: number; tempMin?: number; code: number; uv?: number; sunrise?: string; sunset?: string };
@@ -96,7 +97,7 @@ export function forecastUrl(latitude: number, longitude: number) {
 export function reminderPlan(slots: ScheduleSlot[], forecast: Forecast | null | undefined, plantName: string, now = Date.now()): { date: Date; body: string }[] {
   const at = (date: string, minutes: number) => { const [y, m, d] = date.split('-').map(Number); return new Date(y, (m || 1) - 1, d || 1, Math.floor(minutes / 60), minutes % 60, 0, 0); };
   // A rainy day still reminds about watering, so no step goes silent, but says to water only if the soil is dry.
-  const steps = slots.filter((slot) => !slot.done).map((slot) => ({ date: at(slot.date, slot.time), body: skipForRain(slot, forecast) ? t('Rain forecast today: {task} Only if the soil is still dry.', { task: slot.task }) : slot.task }));
+  const steps = slots.filter((slot) => !slot.done).map((slot) => ({ date: at(slot.date, slot.time), body: skipForRain(slot, forecast) ? t('Rain forecast today: {task} Only if the soil is still dry.', { task: careText(slot.task) }) : careText(slot.task) }));
   const days = [...new Set(slots.map((slot) => slot.date))];
   const warnings = days.filter((date) => fungusRisk(dayOf(forecast, date))).map((date) => {
     const first = Math.min(...slots.filter((slot) => slot.date === date).map((slot) => slot.time));

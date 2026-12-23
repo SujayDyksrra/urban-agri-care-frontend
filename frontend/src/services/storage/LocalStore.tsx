@@ -1,8 +1,11 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { Paths } from 'expo-file-system';
+import { Platform } from 'react-native';
 import type { LocalData } from '../../types/models';
 import { emptyData } from '../../types/models';
 import { parseLocalData } from './parse';
+import { withCurrentPhotoFolder } from './photoPaths';
 
 const KEY = 'urban-agri-care:week2:v1';
 type Store = { data: LocalData; ready: boolean; error: string | null; update: (change: (data: LocalData) => LocalData) => Promise<void> };
@@ -16,7 +19,9 @@ export function LocalStoreProvider({ children }: { children: React.ReactNode }) 
   const blocked = useRef(false);
   useEffect(() => {
     AsyncStorage.getItem(KEY).then((raw) => {
-      const loaded = raw ? parseLocalData(raw) : emptyData();
+      const saved = raw ? parseLocalData(raw) : emptyData();
+      // The next save writes the repaired addresses back.
+      const loaded = Platform.OS === 'web' ? saved : withCurrentPhotoFolder(saved, Paths.document.uri);
       current.current = loaded; setData(loaded);
     }).catch((cause) => { blocked.current = true; setError('Saved data could not be read.'); }).finally(() => setReady(true));
   }, []);
@@ -28,7 +33,7 @@ export function LocalStoreProvider({ children }: { children: React.ReactNode }) 
       current.current = next; setData(next); setError(null);
     });
     queue.current = action;
-    return action.catch((cause) => { const message = `Save failed: ${String(cause)}`; setError(message); throw cause; });
+    return action.catch((cause) => { setError('Could not save. Try again.'); throw cause; });
   }, []);
   return <Context.Provider value={{ data, ready, error, update }}>{children}</Context.Provider>;
 }

@@ -5,11 +5,11 @@
 // Notifications.setNotificationHandler({ handleNotification: async () => ({ shouldShowBanner: true, shouldShowList: true, shouldPlaySound: true, shouldSetBadge: false }) });
 // export async function scheduleCheckIn(plantName: string, date: Date): Promise<string> {
 //   if (date.getTime() <= Date.now()) throw new Error('Choose a future date and time.');
-//   if (Platform.OS === 'android') await Notifications.setNotificationChannelAsync('care-check-in', { name: 'Plant care check-ins', importance: 3 });
+//   if (Platform.OS === 'android') await Notifications.setNotificationChannelAsync('care-check-in', { name: t('Plant care check-ins'), importance: 3 });
 //   const existing = await Notifications.getPermissionsAsync();
 //   const permission = existing.granted ? existing : await Notifications.requestPermissionsAsync();
 //   if (!permission.granted) throw new Error('Reminder not enabled: notification permission denied.');
-//   return Notifications.scheduleNotificationAsync({ content: { title: `Check ${plantName}`, body: 'Time for your plant care check-in.' }, trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date, ...(Platform.OS === 'android' ? { channelId: 'care-check-in' } : {}) } });
+//   return Notifications.scheduleNotificationAsync({ content: { title: t('Check {plant}', { plant: plantName }), body: t('Time for your plant care check-in.') }, trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date, ...(Platform.OS === 'android' ? { channelId: 'care-check-in' } : {}) } });
 // }
 // export async function cancelCheckIn(id?: string) { if (id) await Notifications.cancelScheduledNotificationAsync(id); }
 
@@ -20,7 +20,7 @@
 // export async function syncSlotReminders(plantName: string, slots: ScheduleSlot[], on: boolean, oldIds: string[] = []): Promise<string[]> {
 //   await Promise.all(oldIds.map((id) => Notifications.cancelScheduledNotificationAsync(id).catch(() => undefined)));
 //   if (!on || Platform.OS === 'web') return [];
-//   if (Platform.OS === 'android') await Notifications.setNotificationChannelAsync('care-check-in', { name: 'Plant care check-ins', importance: 3 });
+//   if (Platform.OS === 'android') await Notifications.setNotificationChannelAsync('care-check-in', { name: t('Plant care check-ins'), importance: 3 });
 //   const existing = await Notifications.getPermissionsAsync();
 //   const permission = existing.granted ? existing : await Notifications.requestPermissionsAsync();
 //   if (!permission.granted) throw new Error('Notifications are off for this app.');
@@ -29,6 +29,7 @@
 //   return Promise.all(due.map(({ slot, date }) => Notifications.scheduleNotificationAsync({ content: { title: plantName, body: slot.task }, trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date, ...(Platform.OS === 'android' ? { channelId: 'care-check-in' } : {}) } })));
 // }
 // export function slotDate(slot: ScheduleSlot) { const d = new Date(`${slot.date}T00:00:00`); d.setMinutes(slot.time); return d; }
+import { t } from '../../i18n';
 import { Platform } from 'react-native';
 import type * as NotificationsModule from 'expo-notifications';
 import type { ScheduleSlot } from '../../types/models';
@@ -80,7 +81,7 @@ async function ensurePermission(Notifications: NotificationsApi): Promise<void> 
     // That used to stop reminders before the permission prompt; now they fall back to the default channel.
     try {
       await Notifications.setNotificationChannelAsync('care-check-in', {
-        name: 'Plant care check-ins',
+        name: t('Plant care check-ins'),
         importance: Notifications.AndroidImportance.HIGH,
       });
       channelReady = true;
@@ -112,8 +113,8 @@ export async function scheduleCheckIn(plantName: string, date: Date): Promise<st
   await ensurePermission(Notifications);
   return Notifications.scheduleNotificationAsync({
     content: {
-      title: `Check ${plantName}`,
-      body: 'Time for your plant care check-in.',
+      title: t('Check {plant}', { plant: plantName }),
+      body: t('Time for your plant care check-in.'),
       sound: true,
     },
     trigger: {
@@ -197,8 +198,8 @@ export async function confirmReminders(plantName: string, upcoming: number): Pro
   if (!Notifications) return;
   await Notifications.scheduleNotificationAsync({
     content: {
-      title: 'Reminders are on',
-      body: upcoming ? `You'll get ${plantName}'s next ${upcoming === 1 ? 'care step' : `${upcoming} care steps`} here.` : `${plantName} has no upcoming care steps yet.`,
+      title: t('Reminders are on'),
+      body: upcoming ? t(upcoming === 1 ? "You'll get {plant}'s next care step here." : "You'll get {plant}'s next {n} care steps here.", { plant: plantName, n: upcoming }) : t('{plant} has no upcoming care steps yet.', { plant: plantName }),
       sound: true,
     },
     trigger: { type: Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL, seconds: 3, ...channel() },

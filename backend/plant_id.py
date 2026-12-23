@@ -33,6 +33,8 @@ MAX_SIDE = 1280  # Pl@ntNet scales the smaller side to 1280 px anyway.
 # Below this score Pl@ntNet is only guessing, so no name is shown.
 MIN_SCORE = float(os.environ.get("PLANTNET_MIN_SCORE", "0.10"))
 MIN_ALTERNATIVE_SCORE = 0.05
+MAX_IMAGES = 5  # Pl@ntNet's own limit for one identification.
+ORGANS = ("auto", "leaf", "flower", "fruit", "bark")
 
 
 def enabled():
@@ -60,6 +62,19 @@ def _names(result):
     commons = [n.strip() for n in species.get("commonNames") or [] if isinstance(n, str) and n.strip()]
     name = commons[0] if commons else scientific
     return name[:1].upper() + name[1:], scientific
+
+
+def _reference_photos(result, limit=3):
+    """Pl@ntNet's own photos of a species, with who took them, so the user can compare."""
+    photos = []
+    for item in result.get("images") or []:
+        urls = item.get("url") if isinstance(item, dict) else None
+        url = (urls.get("m") or urls.get("s") or urls.get("o")) if isinstance(urls, dict) else None
+        if isinstance(url, str) and url.startswith("https://"):
+            photos.append({"url": url, "author": str(item.get("author") or "")[:80], "license": str(item.get("license") or "")[:40]})
+        if len(photos) == limit:
+            break
+    return photos
 
 
 def parse_response(data):
@@ -91,7 +106,7 @@ def parse_response(data):
         alt_name, alt_scientific = _names(r)
         if alt_name and alt_name != name:
             alternatives.append({"common_name": alt_name, "scientific_name": alt_scientific,
-                                 "score": round(float(r["score"]), 4)})
+                                 "score": round(float(r["score"]), 4), "photos": _reference_photos(r, 1)})
     return {
         "is_leaf": True,
         "common_name": name,
@@ -101,11 +116,17 @@ def parse_response(data):
         "confidence": _confidence(score),
         "score": round(score, 4),
         "candidates": candidates,
+        "photos": _reference_photos(best),
     }
 
 
-def identify_plant(image_bytes):
+def identify_plant(image_bytes, more=(), organ="leaf", with_photos=False):
     """Name the plant in a leaf photo.
+
+    ``more`` holds extra photos of the same plant: Pl@ntNet reads up to five
+    together as one identification, which costs one of the daily quota.
+    ``organ`` is what the photos show; ``auto`` lets Pl@ntNet decide.
+    ``with_photos`` also asks for example photos of each plant.
 
     Returns ``{"is_leaf", "common_name", "scientific_name", "family",
     "confidence", "score", "source"}``; ``is_leaf`` is False when Pl@ntNet says
@@ -115,17 +136,17 @@ def identify_plant(image_bytes):
     if not enabled():
         return None
     try:
-        jpeg = _jpeg(image_bytes)
+        jpegs = [_jpeg(photo) for photo in (image_bytes, *more)[:MAX_IMAGES]]
         response = httpx.post(
             PLANTNET_URL,
             params={
                 "api-key": os.environ["PLANTNET_API_KEY"],
                 "lang": "en",
                 "nb-results": 3,
-                "include-related-images": "false",
+                "include-related-images": "true" if with_photos else "false",
             },
-            files=[("images", ("leaf.jpg", jpeg, "image/jpeg"))],
-            data={"organs": "leaf"},
+            files=[("images", (f"leaf{i}.jpg", jpeg, "image/jpeg")) for i, jpeg in enumerate(jpegs)],
+            data={"organs": [organ if organ in ORGANS else "auto"] * len(jpegs)},
             timeout=TIMEOUT_SECONDS,
         )
     except Exception as error:  # noqa: BLE001 - any failure falls back to the old message

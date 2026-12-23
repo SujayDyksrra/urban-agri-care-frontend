@@ -1,21 +1,29 @@
+export type FilePart = { field: string; bytes: Uint8Array; filename: string; type: string };
+
 /**
- * Builds a multipart/form-data body with one file field, byte for byte.
+ * Builds a multipart/form-data body with one or more file fields, byte for byte.
  * Used on Android/iOS so the upload does not depend on how expo/fetch converts FormData parts.
  */
-export function buildMultipartFile(field: string, bytes: Uint8Array, filename: string, type: string, boundary = createBoundary()): { body: Uint8Array<ArrayBuffer>; contentType: string } {
+export function buildMultipart(files: FilePart[], boundary = createBoundary()): { body: Uint8Array<ArrayBuffer>; contentType: string } {
   const encoder = new TextEncoder();
-  const head = encoder.encode(
-    `--${boundary}\r\n` +
-    `Content-Disposition: form-data; name="${field}"; filename="${filename.replace(/["\r\n]/g, '_')}"\r\n` +
-    `Content-Type: ${type}\r\n\r\n`,
-  );
-  const tail = encoder.encode(`\r\n--${boundary}--\r\n`);
-  const body = new Uint8Array(head.length + bytes.length + tail.length);
-  body.set(head, 0);
-  body.set(bytes, head.length);
-  body.set(tail, head.length + bytes.length);
+  const chunks: Uint8Array[] = files.flatMap((file) => [
+    encoder.encode(
+      `--${boundary}\r\n` +
+      `Content-Disposition: form-data; name="${file.field}"; filename="${file.filename.replace(/["\r\n]/g, '_')}"\r\n` +
+      `Content-Type: ${file.type}\r\n\r\n`,
+    ),
+    file.bytes,
+    encoder.encode('\r\n'),
+  ]);
+  chunks.push(encoder.encode(`--${boundary}--\r\n`));
+  const body = new Uint8Array(chunks.reduce((total, chunk) => total + chunk.length, 0));
+  let at = 0;
+  chunks.forEach((chunk) => { body.set(chunk, at); at += chunk.length; });
   return { body, contentType: `multipart/form-data; boundary=${boundary}` };
 }
+
+/** One file field. */
+export const buildMultipartFile = (field: string, bytes: Uint8Array, filename: string, type: string, boundary?: string) => buildMultipart([{ field, bytes, filename, type }], boundary);
 
 function createBoundary(): string {
   const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';

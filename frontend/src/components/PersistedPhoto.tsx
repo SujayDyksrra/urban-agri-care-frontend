@@ -1,3 +1,4 @@
+import { t } from '../i18n';
 import { useState } from 'react';
 import { Image, StyleSheet, Text, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
@@ -14,7 +15,7 @@ export default function PersistedPhoto({ uri, height = 230, cover = false, squar
   const [failed, setFailed] = useState(false);
   const onError = () => { if (attempt < RETRIES) setTimeout(() => setAttempt((n) => n + 1), 500 * (attempt + 1)); else setFailed(true); };
   return failed
-    ? <View style={[styles.placeholder, { height }, square && { borderRadius: 0 }]}><Ionicons name="image-outline" size={26} color={theme.sage} /><Text style={styles.text}>Saved photo unavailable</Text></View>
+    ? <View style={[styles.placeholder, { height }, square && { borderRadius: 0 }]}><Ionicons name="image-outline" size={26} color={theme.sage} />{height >= 100 ? <Text style={styles.text}>{t('Saved photo unavailable')}</Text> : null}</View>
     : <Image key={attempt} source={{ uri }} resizeMode={cover ? 'cover' : 'contain'} resizeMethod="resize" style={[styles.image, { height }, square && { borderRadius: 0 }, dark && { backgroundColor: 'transparent', borderRadius: 0 }]} onError={onError} />;
 }
 

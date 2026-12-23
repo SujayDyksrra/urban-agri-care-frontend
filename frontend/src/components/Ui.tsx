@@ -96,7 +96,7 @@ export function Button({ label, onPress, outline = false, disabled = false, icon
 export function Card({ children, style, tone = 'surface' }: PropsWithChildren<{ style?: StyleProp<ViewStyle>; tone?: 'surface' | 'soft' | 'demo' }>) {
   return <View style={[s.card, tone === 'soft' && { backgroundColor: theme.primarySoft }, tone === 'demo' && { backgroundColor: theme.demoBackground }, style]}>{children}</View>;
 }
-export function Info({ children }: PropsWithChildren) { return <Text style={s.info}>{children}</Text>; }
+export function Info({ children }: PropsWithChildren) { return <Text style={s.info}>{typeof children === 'string' ? t(children) : children}</Text>; }
 
 export function SectionTitle({ title, action, onAction }: { title: string; action?: string; onAction?: () => void }) {
   return <View style={s.section}>
@@ -162,8 +162,8 @@ export function Input(props: TextInputProps & { tall?: boolean }) {
 /** Text input with an inline action button, styled like the reference "Promo Code / Apply" row. */
 export function InputAction({ value, onChangeText, placeholder, action, onAction, icon = 'create-outline', multiline = false }: { value: string; onChangeText: (v: string) => void; placeholder: string; action: string; onAction: () => void; icon?: IconName; multiline?: boolean }) {
   return <View style={s.inputAction}>
-    <View style={s.inputActionField}><Icon name={icon} size={18} color={theme.muted} /><TextInput style={s.inputActionText} placeholder={placeholder} placeholderTextColor={theme.muted} value={value} onChangeText={onChangeText} multiline={multiline} /></View>
-    <Pressable accessibilityRole="button" disabled={!value.trim()} onPress={onAction} style={({ pressed }) => [s.inputActionBtn, (!value.trim() || pressed) && { opacity: 0.5 }]}><Text style={s.inputActionBtnText}>{action}</Text></Pressable>
+    <View style={s.inputActionField}><Icon name={icon} size={18} color={theme.muted} /><TextInput style={s.inputActionText} placeholder={t(placeholder)} accessibilityLabel={t(placeholder)} placeholderTextColor={theme.muted} value={value} onChangeText={onChangeText} multiline={multiline} /></View>
+    <Pressable accessibilityRole="button" disabled={!value.trim()} onPress={onAction} style={({ pressed }) => [s.inputActionBtn, (!value.trim() || pressed) && { opacity: 0.5 }]}><Text style={s.inputActionBtnText}>{t(action)}</Text></Pressable>
   </View>;
 }
 

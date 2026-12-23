@@ -98,7 +98,7 @@
 //     if (!chosen) return setPlantErr('Choose a plant or type a new name.');
 //     try {
 //       await update((old) => ({ ...old, plants: chosen.isNew ? [...old.plants, chosen.plant] : old.plants, diagnoses: old.diagnoses.map((item) => item.id === id ? { ...item, plantId: chosen.plant.id } : item) }));
-//       setSaveOpen(false); toast(`Saved to ${chosen.plant.name}`, 'leaf');
+//       setSaveOpen(false); toast(t('Saved to {name}', { name: chosen.plant.name }), 'leaf');
 //     } catch { setPlantErr('Could not save. Try again.'); }
 //   };
 //   const openFix = () => { setFixing(true); setPick(null); setFixError(''); setShare(diagnosis.correction?.share ?? false); setWantShare(false); };
@@ -126,7 +126,7 @@
 //     <Sheet visible={guideOpen} onClose={() => setGuideOpen(false)} title={mode === 'advanced' ? 'Advanced care' : 'Quick care'}>
 //       {mode && pending[mode] ? <PlantGrowthLoader compact stepMs={380} label={mode === 'advanced' ? 'Preparing advanced guidance…' : 'Loading quick guidance…'} /> : null}
 //       {mode && errors[mode] ? <><Banner tone="error" text={errors[mode] ?? ''} /><Button label="Try Again" icon="refresh" onPress={() => void choose(mode, true)} /></> : null}
-//       {mode && guidance && !pending[mode] && !errors[mode] ? <><GuidanceMarkdown markdown={guidance.markdown} /><View style={{ height: 12 }} /><PlantPicker plants={data.plants} name={plantName} selectedId={plantSel} error={plantErr} onChange={pickPlant} /><Button label="Start Care Plan" icon="clipboard-outline" color={tone.main} onPress={() => void startPlan()} /></> : null}
+//       {mode && guidance && !pending[mode] && !errors[mode] ? <><GuidanceMarkdown markdown={guidance.markdown} />{mode === 'advanced' ? <Text style={[s.heatText, { flex: 0, marginTop: 10 }]}>{t('Written by AI, so it can be wrong. Before you use a chemical, follow its label or ask your local agriculture office.')}</Text> : null}<View style={{ height: 12 }} /><PlantPicker plants={data.plants} name={plantName} selectedId={plantSel} error={plantErr} onChange={pickPlant} /><Button label="Start Care Plan" icon="clipboard-outline" color={tone.main} onPress={() => void startPlan()} /></> : null}
 //     </Sheet>
 //     <Sheet visible={fixing} onClose={() => setFixing(false)} title="What is it?">
 //       <View style={[ui.rowWrap, { marginTop: 4 }]}>{labelsFor(diagnosis.crop).map((option) => <Choice key={option.label} label={displayCondition(option.condition)} active={pick?.label === option.label} onPress={() => setPick(option)} />)}</View>
@@ -135,7 +135,7 @@
 //       <Button label="Save" icon="checkmark" disabled={!pick} onPress={() => void saveFix()} />
 //     </Sheet>
 //     {viewOnly ? <>
-//       {plans.length ? plans.map((plan, i) => <Button key={plan.id} label={plans.length > 1 ? `Open plan ${i + 1}` : "Open plan"} icon="clipboard-outline" color={tone.main} onPress={() => router.push({ pathname: '/care-plan', params: { id: plan.id } })} />)
+//       {plans.length ? plans.map((plan, i) => <Button key={plan.id} label={plans.length > 1 ? t('Open plan {n}', { n: i + 1 }) : "Open plan"} icon="clipboard-outline" color={tone.main} onPress={() => router.push({ pathname: '/care-plan', params: { id: plan.id } })} />)
 //         : linked ? <Button label={linked.name} icon="leaf" outline onPress={() => router.push({ pathname: '/journal', params: { plantId: linked.id } })} /> : null}
 //     </> : diagnosis.status === 'Unhealthy' ? <>
 //       {(['quick', 'advanced'] as const).map((option) => <Pressable key={option} accessibilityRole="button" accessibilityState={{ selected: mode === option }} onPress={() => void choose(option)} style={[s.option, mode === option && { borderColor: tone.main }]}>
@@ -179,15 +179,14 @@
 //   optionTitle: { color: theme.text, fontSize: type.body, fontFamily: font.semibold },
 // });
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { cropIcon } from '../utils/crops';
-import { Animated, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
-import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
+import { router, useLocalSearchParams } from 'expo-router';
 import GuidanceMarkdown from '../components/GuidanceMarkdown';
 import PlantGrowthLoader from '../components/PlantGrowthLoader';
 import { Banner, Button, Card, Choice, Icon, Info, LeafArt, Page, Pill, RoundButton, ui, goBack, goHome, type IconName } from '../components/Ui';
-import { cropLabels, displayCondition, labelsFor, type LabelOption } from '../data/labels';
-import { hasConsent } from '../data/terms';
+import { cropLabels, displayCondition, labelsFor, statusLabel, type LabelOption } from '../data/labels';
 import { applyCorrection, effective } from '../services/feedback/corrections';
 import { Dialog, PopIn, PressScale, Sheet, useToast } from '../components/Motion';
 import { useDeleteScan } from '../services/storage/useUndoableDelete';
@@ -201,13 +200,14 @@ import type { CarePlan, GuidanceMode } from '../types/models';
 import { font, shadow, statusColors, statusTone, theme, type, lineHeight, themed } from '../theme';
 import PersistedPhoto from '../components/PersistedPhoto';
 import { useThemeVersion } from '../useThemeVersion';
-import { t } from '../i18n';
+import { lang, t } from '../i18n';
 import { apiMessage } from '../services/api/messages';
 import { ExplainCard, SecondOpinionCard } from '../components/InsightCards';
 import { explainDiagnosis } from '../services/insight/explain';
 import { secondOpinionFor } from '../services/insight/secondOpinion';
 import { parseLabel } from '../data/labels';
 import { L } from '../services/insight/text';
+import { careMarkdown, writtenIn } from '../services/care/careText';
 
 export default function Result() {
   useThemeVersion();
@@ -224,23 +224,11 @@ function ResultBody({ id, viewOnly }: { id: string; viewOnly: boolean }) {
   const [pick, setPick] = useState<LabelOption | null>(null);
   const [fixCrop, setFixCrop] = useState('');
   const [condHeight, setCondHeight] = useState(0);
-  const [share, setShare] = useState(false);
-  // Turning sharing on first needs the Terms; the switch turns on by itself once the user agrees.
-  const [wantShare, setWantShare] = useState(false);
-  const consented = hasConsent(data.consent);
-  const shareOn = consented && (share || wantShare);
-  // A popup sits above every screen, so hide it while Terms is open and bring it back on return.
-  const reopenFix = useRef(false);
-  const openTerms = () => { reopenFix.current = true; setFixing(false); router.push('/terms'); };
-  useFocusEffect(useCallback(() => { if (reopenFix.current) { reopenFix.current = false; setFixing(true); } }, []));
-  const toggleShare = (on: boolean) => {
-    if (!on) { setShare(false); setWantShare(false); return; }
-    if (consented) setShare(true); else { setWantShare(true); openTerms(); }
-  };
   const [fixError, setFixError] = useState('');
   const [guideOpen, setGuideOpen] = useState(false);
   const [saveOpen, setSaveOpen] = useState(false);
   const linked = data.plants.find((item) => item.id === stored?.plantId);
+  const scanAgain = () => router.replace(linked ? { pathname: '/scan', params: { plantId: linked.id } } : '/scan');
   const [plantName, setPlantName] = useState(linked?.name ?? '');
   const [plantSel, setPlantSel] = useState(linked?.id ?? '');
   const [plantErr, setPlantErr] = useState('');
@@ -299,15 +287,15 @@ function ResultBody({ id, viewOnly }: { id: string; viewOnly: boolean }) {
     if (!chosen) return setPlantErr('Choose a plant or type a new name.');
     try {
       await update((old) => ({ ...old, plants: chosen.isNew ? [...old.plants, chosen.plant] : old.plants, diagnoses: old.diagnoses.map((item) => item.id === id ? { ...item, plantId: chosen.plant.id } : item) }));
-      setSaveOpen(false); toast(`Saved to ${chosen.plant.name}`, 'leaf');
+      setSaveOpen(false); toast(t('Saved to {name}', { name: chosen.plant.name }), 'leaf');
     } catch { setPlantErr('Could not save. Try again.'); }
   };
-  const openFix = () => { setFixing(true); setPick(null); setFixCrop(diagnosis.crop); setFixError(''); setShare(diagnosis.correction?.share ?? false); setWantShare(false); };
+  const openFix = () => { setFixing(true); setPick(null); setFixCrop(diagnosis.crop); setFixError(''); };
   const saveFix = async () => {
     if (!pick) return;
     const condition = displayCondition(pick.condition);
     try {
-      await update((old) => applyCorrection(old, id, { label: pick.label, condition, status: condition === 'Healthy' ? 'Healthy' : 'Unhealthy', share: shareOn, createdAt: new Date().toISOString() }));
+      await update((old) => applyCorrection(old, id, { label: pick.label, condition, status: condition === 'Healthy' ? 'Healthy' : 'Unhealthy', share: false, createdAt: new Date().toISOString() }));
       setFixing(false); setMode(null); toast('Result corrected');
     } catch { setFixError('Could not save. Try again.'); }
   };
@@ -318,7 +306,7 @@ function ResultBody({ id, viewOnly }: { id: string; viewOnly: boolean }) {
     {stored?.heatmap && diagnosis.photoUri ? <Pressable accessibilityRole="switch" accessibilityState={{ checked: showHeat }} accessibilityLabel={t('Show where the AI looked')} onPress={() => setShowHeat((on) => !on)} hitSlop={6} style={[s.heatBtn, showHeat && { backgroundColor: tone.main }]}>
       <Icon name={showHeat ? 'eye' : 'eye-outline'} size={15} color={showHeat ? '#fff' : theme.text} /><Text style={[s.heatBtnText, showHeat && { color: '#fff' }]}>{t(showHeat ? 'Photo' : 'AI focus')}</Text>
     </Pressable> : null}
-    <View style={s.heroPill}><Pill label={diagnosis.status} tone={statusTone(diagnosis.status)} icon={diagnosis.status === 'Healthy' ? 'checkmark-circle-outline' : diagnosis.status === 'Unhealthy' ? 'alert-circle-outline' : 'help-circle-outline'} /></View>
+    <View style={s.heroPill}><Pill label={statusLabel[diagnosis.status]} tone={statusTone(diagnosis.status)} icon={diagnosis.status === 'Healthy' ? 'checkmark-circle-outline' : diagnosis.status === 'Unhealthy' ? 'alert-circle-outline' : 'help-circle-outline'} /></View>
   </View>}>
     <View style={s.sheet}>
       <View style={s.titleRow}>
@@ -334,9 +322,9 @@ function ResultBody({ id, viewOnly }: { id: string; viewOnly: boolean }) {
       </View> : null}
       {diagnosis.correction ? <View style={s.fixRow}><Pill label="Corrected by you" tone="neutral" icon="person-outline" /></View> : null}
       {!diagnosis.correction && stored?.userChoice ? <View style={s.fixRow}><Pill label={L('Picked by you', 'Dipilih oleh anda')} tone="neutral" icon="hand-left-outline" /></View> : null}
-      {!diagnosis.correction && stored?.userChoice ? <Text style={[s.heatText, { flex: 0, marginTop: 8 }]}>{L('The AI was not sure enough to answer this photo, so this is the guess you chose. Tap "Not right?" to change it.', 'AI tidak cukup pasti untuk menjawab gambar ini, jadi ini tekaan yang anda pilih. Ketik "Not right?" untuk mengubahnya.')}</Text> : null}
+      {!diagnosis.correction && stored?.userChoice ? <Text style={[s.heatText, { flex: 0, marginTop: 8 }]}>{L('The AI was not sure enough to answer this photo, so this is the guess you chose. Tap "Not right?" to change it.', 'AI tidak cukup pasti untuk menjawab gambar ini, jadi ini tekaan yang anda pilih. Ketik "Tidak betul?" untuk mengubahnya.')}</Text> : null}
     </View>
-    {stored && !diagnosis.correction && !stored.userChoice && secondOpinionFor(stored) ? <SecondOpinionCard saved guesses={secondOpinionFor(stored)!} onRetake={() => router.replace('/scan')}
+    {stored && !diagnosis.correction && !stored.userChoice && secondOpinionFor(stored) ? <SecondOpinionCard saved fromGallery={!!stored.fromGallery} guesses={secondOpinionFor(stored)!} onRetake={scanAgain}
       onPick={viewOnly ? undefined : (label) => { const { condition } = parseLabel(label); const shown = displayCondition(condition); void update((old) => applyCorrection(old, id, { label, condition: shown, status: shown === 'Healthy' ? 'Healthy' : 'Unhealthy', share: false, createdAt: new Date().toISOString() })).then(() => { setMode(null); toast('Result corrected'); }); }} /> : null}
     {stored && !diagnosis.correction && !stored.userChoice ? <ExplainCard reasons={explainDiagnosis(stored)} colour={tone.main} /> : null}
     <Pressable accessibilityRole="button" onPress={() => router.push({ pathname: '/chat', params: { id } })} style={[s.chatBtn, { borderColor: tone.main }]}>
@@ -350,7 +338,7 @@ function ResultBody({ id, viewOnly }: { id: string; viewOnly: boolean }) {
       {mode && guidance && !pending[mode] && !errors[mode] ? <><View style={[s.guideHead, { backgroundColor: tone.soft }]}>
         <View style={[s.guideHeadIcon, { backgroundColor: tone.main }]}><Icon name={mode === 'advanced' ? 'sparkles' : 'flash'} size={18} color="#fff" /></View>
         <View style={{ flex: 1 }}><Text style={s.guideHeadTitle}>{t(displayCondition(diagnosis.condition))} · {t(diagnosis.crop)}</Text><Text style={s.guideHeadSub} numberOfLines={1}>{t(mode === 'advanced' ? 'AI care plan' : 'Treatment steps')}{guidance.source ? ` · ${t(guidance.source)}` : ''}</Text></View>
-      </View><GuidanceMarkdown markdown={shownMarkdown ?? guidance.markdown} /><View style={{ height: 12 }} /><PlantPicker plants={data.plants} name={plantName} selectedId={plantSel} error={plantErr} onChange={pickPlant} /><Button label="Start Care Plan" icon="clipboard-outline" color={tone.main} onPress={() => void startPlan()} /></> : null}
+      </View>{mode === 'advanced' && !guidance.isMock && writtenIn(guidance.markdown) !== lang ? <Button small outline label={lang === 'ms' ? 'Tulis semula dalam Bahasa Melayu' : 'Write it again in English'} icon="language-outline" onPress={() => void choose('advanced', true)} /> : null}<GuidanceMarkdown markdown={shownMarkdown ?? careMarkdown(guidance.markdown)} />{mode === 'advanced' ? <Text style={[s.heatText, { flex: 0, marginTop: 10 }]}>{t('Written by AI, so it can be wrong. Before you use a chemical, follow its label or ask your local agriculture office.')}</Text> : null}<View style={{ height: 12 }} /><PlantPicker plants={data.plants} name={plantName} selectedId={plantSel} error={plantErr} onChange={pickPlant} /><Button label="Start Care Plan" icon="clipboard-outline" color={tone.main} onPress={() => void startPlan()} /></> : null}
     </Sheet>
     <Sheet visible={fixing} onClose={() => setFixing(false)} title="What is it?">
       <Text style={[ui.label, s.fixHeading]}>{t('Plant')}</Text>
@@ -363,15 +351,14 @@ function ResultBody({ id, viewOnly }: { id: string; viewOnly: boolean }) {
           {Object.keys(cropLabels).map((crop) => <View key={crop} style={[ui.rowWrap, s.measureRow]} onLayout={(e) => { const h = Math.ceil(e.nativeEvent.layout.height); setCondHeight((old) => Math.max(old, h)); }}>{labelsFor(crop).map((option) => <Choice key={option.label} label={displayCondition(option.condition)} active={false} onPress={() => {}} />)}</View>)}
         </View>
       </View>
-      <View style={s.shareRow}><View style={{ flex: 1 }}><Text style={s.shareText}>{t('Share photo to improve the model')}</Text><Pressable accessibilityRole="link" onPress={openTerms} hitSlop={6}><Text style={s.termsLink}>{t('Terms')}</Text></Pressable></View><Switch value={shareOn} onValueChange={toggleShare} trackColor={{ true: theme.primary, false: theme.border }} thumbColor={theme.surface} /></View>
       {fixError ? <Banner tone="error" text={fixError} /> : null}
       <Button label="Save" icon="checkmark" disabled={!pick} onPress={() => void saveFix()} />
     </Sheet>
     {viewOnly ? <>
-      {plans.length ? plans.map((plan, i) => <Button key={plan.id} label={plans.length > 1 ? `Open plan ${i + 1}` : "Open plan"} icon="clipboard-outline" color={tone.main} onPress={() => router.push({ pathname: '/care-plan', params: { id: plan.id } })} />)
+      {plans.length ? plans.map((plan, i) => <Button key={plan.id} label={plans.length > 1 ? t('Open plan {n}', { n: i + 1 }) : "Open plan"} icon="clipboard-outline" color={tone.main} onPress={() => router.push({ pathname: '/care-plan', params: { id: plan.id } })} />)
         : linked ? <Button label={linked.name} icon="leaf" outline onPress={() => router.push({ pathname: '/journal', params: { plantId: linked.id } })} /> : null}
     </> : diagnosis.status !== 'Healthy' ? <>
-      {diagnosis.status === 'Uncertain' ? <Card style={{ backgroundColor: tone.soft }}><Info>{t('Confidence is below 60%, so you can still check care guidance or scan a clearer leaf photo.')}</Info></Card> : null}
+      {diagnosis.status === 'Uncertain' ? <Card style={{ backgroundColor: tone.soft }}><Info>{t('Compare the two photos above before you treat the plant. You can still open the care steps, or try another photo.')}</Info></Card> : null}
       <Text style={[ui.label, s.careLabel]}>{t('Get care guidance')}</Text>
       <View style={s.optionRow}>{(['quick', 'advanced'] as const).map((option) => {
         const on = mode === option;
@@ -390,12 +377,12 @@ function ResultBody({ id, viewOnly }: { id: string; viewOnly: boolean }) {
         </PressScale></View>;
       })}</View>
     </> : <>
-      <Card style={{ backgroundColor: tone.soft }}><Info>{t('Looks healthy. Keep it up!')}</Info></Card>
+      <Card style={{ backgroundColor: tone.soft }}><Info>{t('Looks healthy. If you still see spots or curling, scan another leaf from this plant.')}</Info></Card>
       {linked ? <Button label={linked.name} icon="leaf" color={tone.main} onPress={() => router.push({ pathname: '/journal', params: { plantId: linked.id } })} /> : <Button label="Save to plant" icon="leaf-outline" color={tone.main} onPress={() => { setPlantErr(''); setSaveOpen(true); }} />}
     </>}
-    {viewOnly ? null : <Button label="Scan again" icon="scan-outline" onPress={() => router.replace('/scan')} outline />}
+    {viewOnly ? null : <Button label="Scan again" icon="scan-outline" onPress={scanAgain} outline />}
     <Dialog visible={confirmRemove} onClose={() => setConfirmRemove(false)} icon="trash-outline" color={theme.danger} title="Delete this diagnosis?"
-      message={`${diagnosis.crop} · ${displayCondition(diagnosis.condition)}. It is removed from History, the plant and the Gallery, together with the care plan and schedule steps made from it.`}
+      message={t('{what}. It is removed from History, the plant and the Gallery, together with the care plan and schedule steps made from it.', { what: `${t(diagnosis.crop)} · ${t(displayCondition(diagnosis.condition))}` })}
       actions={[
         { label: 'Delete', kind: 'danger', onPress: () => { const target = diagnosis; setConfirmRemove(false); goBack(); void deleteScan(target.id, target.photoUri).catch(() => toast('Could not delete', 'alert-circle')); } },
         { label: 'Cancel', kind: 'plain', onPress: () => setConfirmRemove(false) },
@@ -445,9 +432,6 @@ const s = themed(() => StyleSheet.create({
   fixHeading: { marginTop: 4, marginBottom: 8 },
   measure: { position: 'absolute', left: 0, right: 0, top: 0, opacity: 0 },
   measureRow: { position: 'absolute', left: 0, right: 0, top: 0 },
-  shareRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, paddingVertical: 10, marginBottom: 6, borderTopWidth: 1, borderColor: theme.border },
-  termsLink: { color: theme.primary, fontFamily: font.semibold, fontSize: type.small, marginTop: 2, textDecorationLine: 'underline' },
-  shareText: { color: theme.text, fontFamily: font.regular, fontSize: type.body },
   optionTitle: { color: theme.text, fontSize: type.title, fontFamily: font.bold },
   chatBtn: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 12, borderRadius: theme.radius, borderWidth: 1.5, backgroundColor: theme.surface, marginBottom: 14, ...shadow },
   chatTitle: { color: theme.text, fontSize: type.body, fontFamily: font.bold },

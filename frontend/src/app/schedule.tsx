@@ -7,7 +7,7 @@
 // import { useToggleSlot } from '../services/routine/useToggleSlot';
 // import type { ScheduleSlot } from '../types/models';
 // import { font, shadow, theme, type, lineHeight } from '../theme';
-// import { plural, LOCALE } from '../utils/dates';
+// import { LOCALE } from '../utils/dates';
 
 // type Item = { id: string; date: string; time: number; plantName: string; planId: string; task: string; note?: string; kind: ScheduleSlot['kind'] | 'checkin'; remind?: boolean; done?: boolean; slotId?: string };
 // const kindIcon: Record<Item['kind'], IconName> = { water: 'water-outline', treat: 'medkit-outline', prune: 'cut-outline', inspect: 'eye-outline', general: 'leaf-outline', checkin: 'notifications-outline' };
@@ -27,8 +27,8 @@
 //     const list: Item[] = [];
 //     data.plans.forEach((plan) => {
 //       const plantName = data.plants.find((p) => p.id === plan.plantId)?.name ?? 'Plant';
-//       plan.schedule?.slots.forEach((slot) => list.push({ id: `${plan.id}-${slot.id}`, date: slot.date, time: slot.time, plantName, planId: plan.id, task: slot.task, kind: slot.kind, remind: plan.schedule?.remind && !slot.done, done: slot.done, slotId: slot.id }));
-//       if (plan.checkInAt) { const d = new Date(plan.checkInAt); list.push({ id: `${plan.id}-checkin`, date: iso(d), time: d.getHours() * 60 + d.getMinutes(), plantName, planId: plan.id, task: 'Check-in: look at the plant and add a journal photo', kind: 'checkin' }); }
+//       plan.schedule?.slots.forEach((slot) => list.push({ id: `${plan.id}-${slot.id}`, date: slot.date, time: slot.time, plantName, planId: plan.id, task: careText(slot.task), kind: slot.kind, remind: plan.schedule?.remind && !slot.done, done: slot.done, slotId: slot.id }));
+//       if (plan.checkInAt) { const d = new Date(plan.checkInAt); list.push({ id: `${plan.id}-checkin`, date: iso(d), time: d.getHours() * 60 + d.getMinutes(), plantName, planId: plan.id, task: t('Check-in: look at the plant and add a journal photo'), kind: 'checkin' }); }
 //     });
 //     return list.sort((a, b) => a.time - b.time);
 //   }, [data.plans, data.plants]);
@@ -55,7 +55,7 @@
 //       <View style={s.grid}>{cells.map((day, i) => {
 //         if (!day) return <View key={`e${i}`} style={s.cell} />;
 //         const key = iso(day); const on = key === selected; const isToday = key === today; const n = countByDate[key] ?? 0;
-//         return <Pressable key={key} accessibilityRole="button" accessibilityState={{ selected: on }} accessibilityLabel={`${day.toDateString()}, ${plural(n, 'task')}`} onPress={() => setSelected(key)} style={s.cell}>
+//         return <Pressable key={key} accessibilityRole="button" accessibilityState={{ selected: on }} accessibilityLabel={`${day.toLocaleDateString(dateLocale(), { weekday: 'long', day: 'numeric', month: 'long' })}, ${t(n === 1 ? '{n} step' : '{n} steps', { n })}`} onPress={() => setSelected(key)} style={s.cell}>
 //           <View style={[s.dayCircle, isToday && s.today, on && s.selected]}><Text style={[s.dayNum, on && { color: '#fff', fontFamily: font.bold }]}>{day.getDate()}</Text></View>
 //           <View style={s.dotRow}>{Array.from({ length: Math.min(n, 3) }).map((_, j) => <View key={j} style={[s.dot, on && { backgroundColor: theme.sage }]} />)}</View>
 //         </Pressable>;
@@ -118,13 +118,13 @@ import { useUndoableDelete } from '../services/storage/useUndoableDelete';
 import { font, shadow, theme, type, lineHeight, themed } from '../theme';
 import { isKeySlot } from '../services/routine/streak';
 import { FLAME } from '../components/Streak';
-import { plural } from '../utils/dates';
 import { dateLocale, t } from '../i18n';
 import { effective } from '../services/feedback/corrections';
 import { Dialog, useToast } from '../components/Motion';
 import { livePlans, removeSchedule, removeSlot } from '../services/storage/planUpdates';
 import { cancelCheckIn, syncSlotReminders } from '../services/reminders/local';
 import { useThemeVersion } from '../useThemeVersion';
+import { careText } from '../services/care/careText';
 
 type Item = { id: string; date: string; time: number; plantName: string; photoUri?: string; planId: string; task: string; note?: string; kind: ScheduleSlot['kind'] | 'checkin'; remind?: boolean; done?: boolean; slotId?: string; key?: boolean };
 const kindIcon: Record<Item['kind'], IconName> = { water: 'water-outline', treat: 'medkit-outline', prune: 'cut-outline', inspect: 'eye-outline', general: 'leaf-outline', checkin: 'notifications-outline' };
@@ -154,7 +154,7 @@ export default function Schedule() {
     setDeleting(null);
     const plan = data.plans.find((p) => p.id === item.planId);
     if (!plan) return;
-    const plantName = data.plants.find((p) => p.id === plan.plantId)?.name ?? 'Your plant';
+    const plantName = data.plants.find((p) => p.id === plan.plantId)?.name ?? t('Your plant');
     const restoreReminders = async (restored: LocalData) => {
       const back = restored.plans.find((p) => p.id === plan.id)?.schedule;
       if (!back?.remind) return;
@@ -165,7 +165,7 @@ export default function Schedule() {
       if (all || item.kind === 'checkin') await cancelCheckIn(plan.reminderId).catch(() => undefined);
       if (all) {
         await syncSlotReminders(plantName, [], false, plan.schedule?.notificationIds).catch(() => []);
-        await undoableDelete(`${plantName}'s schedule deleted`, (old) => removeSchedule(old, plan.id), { onUndo: restoreReminders });
+        await undoableDelete(t("{plant}'s schedule deleted", { plant: plantName }), (old) => removeSchedule(old, plan.id), { onUndo: restoreReminders });
       } else if (item.kind === 'checkin') {
         await undoableDelete('Check-in deleted', (old) => ({ ...old, plans: old.plans.map((p) => p.id === plan.id ? { ...p, checkInAt: undefined, reminderId: undefined } : p) }));
       } else {
@@ -189,8 +189,8 @@ export default function Schedule() {
       const journalPhoto = data.journal.filter((j) => j.plantId === plan.plantId && j.photoUri).sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0]?.photoUri;
       const photoUri = diagPhoto ?? journalPhoto;
 
-      plan.schedule?.slots.forEach((slot) => list.push({ id: `${plan.id}-${slot.id}`, date: slot.date, time: slot.time, plantName, photoUri, planId: plan.id, task: slot.task, kind: slot.kind, remind: plan.schedule?.remind && !slot.done, done: slot.done, slotId: slot.id, key: isKeySlot(slot) }));
-      if (plan.checkInAt) { const d = new Date(plan.checkInAt); list.push({ id: `${plan.id}-checkin`, date: iso(d), time: d.getHours() * 60 + d.getMinutes(), plantName, photoUri, planId: plan.id, task: 'Check-in: look at the plant and add a journal photo', kind: 'checkin' }); }
+      plan.schedule?.slots.forEach((slot) => list.push({ id: `${plan.id}-${slot.id}`, date: slot.date, time: slot.time, plantName, photoUri, planId: plan.id, task: careText(slot.task), kind: slot.kind, remind: plan.schedule?.remind && !slot.done, done: slot.done, slotId: slot.id, key: isKeySlot(slot) }));
+      if (plan.checkInAt) { const d = new Date(plan.checkInAt); list.push({ id: `${plan.id}-checkin`, date: iso(d), time: d.getHours() * 60 + d.getMinutes(), plantName, photoUri, planId: plan.id, task: t('Check-in: look at the plant and add a journal photo'), kind: 'checkin' }); }
     });
     return list.sort((a, b) => a.time - b.time);
   }, [data]);
@@ -209,15 +209,15 @@ export default function Schedule() {
   return <Page title="Schedule" tab="schedule">
     <View style={s.calendar}>
       <View style={s.monthRow}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Previous month" onPress={() => shiftMonth(-1)} style={s.arrow} hitSlop={8}><Icon name="chevron-back" size={18} color={theme.text} /></Pressable>
+        <Pressable accessibilityRole="button" accessibilityLabel={t('Previous month')} onPress={() => shiftMonth(-1)} style={s.arrow} hitSlop={8}><Icon name="chevron-back" size={18} color={theme.text} /></Pressable>
         <Text style={ui.serifMedium}>{month.toLocaleDateString(dateLocale(), { month: 'long', year: 'numeric' })}</Text>
-        <Pressable accessibilityRole="button" accessibilityLabel="Next month" onPress={() => shiftMonth(1)} style={s.arrow} hitSlop={8}><Icon name="chevron-forward" size={18} color={theme.text} /></Pressable>
+        <Pressable accessibilityRole="button" accessibilityLabel={t('Next month')} onPress={() => shiftMonth(1)} style={s.arrow} hitSlop={8}><Icon name="chevron-forward" size={18} color={theme.text} /></Pressable>
       </View>
       <View style={s.week}>{weekdays().map((d) => <Text key={d} style={s.weekday}>{d}</Text>)}</View>
       <View style={s.grid}>{cells.map((day, i) => {
         if (!day) return <View key={`e${i}`} style={s.cell} />;
         const key = iso(day); const on = key === selected; const isToday = key === today; const n = countByDate[key] ?? 0;
-        return <Pressable key={key} accessibilityRole="button" accessibilityState={{ selected: on }} accessibilityLabel={`${day.toDateString()}, ${plural(n, 'task')}`} onPress={() => setSelected(key)} style={s.cell}>
+        return <Pressable key={key} accessibilityRole="button" accessibilityState={{ selected: on }} accessibilityLabel={`${day.toLocaleDateString(dateLocale(), { weekday: 'long', day: 'numeric', month: 'long' })}, ${t(n === 1 ? '{n} step' : '{n} steps', { n })}`} onPress={() => setSelected(key)} style={s.cell}>
           <View style={[s.dayCircle, isToday && s.today, on && s.selected]}><Text style={[s.dayNum, on && { color: '#fff', fontFamily: font.bold }]}>{day.getDate()}</Text></View>
           <View style={s.dotRow}>{Array.from({ length: Math.min(n, 3) }).map((_, j) => <View key={j} style={[s.dot, on && { backgroundColor: theme.sage }]} />)}</View>
         </Pressable>;
@@ -230,7 +230,7 @@ export default function Schedule() {
       {group.list.map((item) => <Pressable key={item.id} accessibilityRole="button" onPress={() => router.push({ pathname: '/care-plan', params: { id: item.planId } })} style={({ pressed }) => [s.slot, pressed && { opacity: 0.7 }]}>
         <View style={s.timeCol}><Text style={s.time}>{formatTime(item.time)}</Text><View style={s.timeLine} /></View>
         <View style={s.slotBody}>
-          <View style={s.slotHead}><SlotThumb photoUri={item.photoUri} kind={item.kind} /><Pill label={item.plantName} icon="leaf-outline" />{item.key ? <Icon name="star" size={14} color={FLAME} /> : null}<View style={{ flex: 1 }} />{item.slotId && item.date === today ? <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: !!item.done }} accessibilityLabel={item.task} hitSlop={10} onPress={() => void toggleSlot(item.planId, item.slotId!)}><Icon name={item.done ? 'checkmark-circle' : 'ellipse-outline'} size={22} color={item.done ? theme.primary : theme.sage} /></Pressable> : item.done ? <Icon name="checkmark-circle" size={16} color={theme.primary} /> : item.remind ? <Icon name="notifications" size={15} color={theme.sage} /> : null}<Pressable accessibilityRole="button" accessibilityLabel={`Delete ${item.task}`} hitSlop={8} onPress={() => setDeleting(item)} style={s.trash}><Icon name="trash-outline" size={15} color={theme.danger} /></Pressable></View>
+          <View style={s.slotHead}><SlotThumb photoUri={item.photoUri} kind={item.kind} /><Pill label={item.plantName} icon="leaf-outline" />{item.key ? <Icon name="star" size={14} color={FLAME} /> : null}<View style={{ flex: 1 }} />{item.slotId && item.date === today ? <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: !!item.done }} accessibilityLabel={item.task} hitSlop={10} onPress={() => void toggleSlot(item.planId, item.slotId!)}><Icon name={item.done ? 'checkmark-circle' : 'ellipse-outline'} size={22} color={item.done ? theme.primary : theme.sage} /></Pressable> : item.done ? <Icon name="checkmark-circle" size={16} color={theme.primary} /> : item.remind ? <Icon name="notifications" size={15} color={theme.sage} /> : null}<Pressable accessibilityRole="button" accessibilityLabel={t('Delete {task}', { task: item.task })} hitSlop={8} onPress={() => setDeleting(item)} style={s.trash}><Icon name="trash-outline" size={15} color={theme.danger} /></Pressable></View>
           <Text key={`t${themeKey}`} style={[s.task, item.done && { color: theme.muted, textDecorationLine: 'line-through' }]}>{item.task}</Text>
           {item.note ? <Text style={s.note}>{item.note}</Text> : null}
         </View>
@@ -241,7 +241,7 @@ export default function Schedule() {
       message={deleting ? `${deleting.plantName}: ${deleting.task}` : undefined}
       actions={deleting ? [
         { label: deleting.kind === 'checkin' ? 'Delete check-in' : 'Delete this step', kind: 'danger', onPress: () => void removeItem(deleting, false) },
-        { label: `Delete all of ${deleting.plantName}'s schedule`, kind: 'danger', onPress: () => void removeItem(deleting, true) },
+        { label: t("Delete all of {plant}'s schedule", { plant: deleting.plantName }), kind: 'danger', onPress: () => void removeItem(deleting, true) },
         { label: 'Cancel', kind: 'plain', onPress: () => setDeleting(null) },
       ] : []} />
     {livePlans(data).length ? null : <Button label="Scan a Leaf to Start" icon="scan-outline" onPress={() => router.push('/scan')} />}

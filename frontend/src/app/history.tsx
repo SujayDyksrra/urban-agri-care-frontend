@@ -83,7 +83,7 @@ import { useLocalStore } from '../services/storage/LocalStore';
 import type { Diagnosis } from '../types/models';
 import { font, shadow, statusColors, theme, type, themed } from '../theme';
 import { formatWhen } from '../utils/dates';
-import { displayCondition } from '../data/labels';
+import { displayCondition, statusLabel } from '../data/labels';
 import { effective } from '../services/feedback/corrections';
 import { Dialog, useToast } from '../components/Motion';
 import { useThemeVersion } from '../useThemeVersion';
@@ -141,16 +141,17 @@ export default function History() {
     <View style={s.search}>
       <Icon name="search-outline" size={17} color={theme.muted} />
       <TextInput style={s.searchInput} placeholder={t('Search')} placeholderTextColor={theme.muted} value={query} onChangeText={setQuery} accessibilityLabel={t('Search diagnoses')} />
-      {query ? <Pressable accessibilityLabel="Clear search" onPress={() => setQuery('')} hitSlop={8}><Icon name="close-circle" size={17} color={theme.muted} /></Pressable> : null}
+      {query ? <Pressable accessibilityLabel={t('Clear search')} onPress={() => setQuery('')} hitSlop={8}><Icon name="close-circle" size={17} color={theme.muted} /></Pressable> : null}
     </View>
     <View style={s.filters}>
       {filters.map((key) => {
         const on = filter === key;
         const color = key === 'All' ? theme.primary : statusColors(key).main;
         const n = statusCount(key);
+        const name = t(key === 'All' ? key : statusLabel[key]);
         return <Pressable key={key} accessibilityRole="radio" accessibilityState={{ selected: on }} onPress={() => setFilter(key)} style={[s.status, on && { backgroundColor: color, borderColor: color }]}>
           {key === 'All' ? null : <View style={[s.dot, { backgroundColor: on ? '#fff' : color }]} />}
-          <Text style={[s.statusText, on && { color: '#fff' }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}>{n ? `${t(key)} (${n})` : t(key)}</Text>
+          <Text style={[s.statusText, on && { color: '#fff' }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}>{n ? `${name} (${n})` : name}</Text>
         </Pressable>;
       })}
     </View>
@@ -190,7 +191,7 @@ const s = themed(() => StyleSheet.create({
   trash: { width: 32, height: 32, borderRadius: 10, alignItems: 'center', justifyContent: 'center', backgroundColor: theme.surface },
   search: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: theme.surface, borderRadius: 14, paddingHorizontal: 12, minHeight: 42, marginBottom: 12, ...shadow },
   searchInput: { flex: 1, fontFamily: font.regular, fontSize: type.body, color: theme.text, paddingVertical: 8, outlineWidth: 0 },
-  filters: { flexDirection: 'row', gap: 6, marginBottom: 12 },
+  filters: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 12 },
   status: { flexGrow: 1, flexShrink: 1, justifyContent: 'center', flexDirection: 'row', alignItems: 'center', gap: 5, paddingVertical: 7, paddingHorizontal: 8, borderRadius: 999, borderWidth: 1, borderColor: theme.border, backgroundColor: theme.surface },
   statusText: { fontFamily: font.medium, fontSize: type.small, color: theme.text },
   dot: { width: 8, height: 8, borderRadius: 4 },

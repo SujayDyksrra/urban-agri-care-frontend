@@ -11,6 +11,8 @@ import { font, shadow, theme, type, lineHeight, themed } from '../theme';
 import { effective } from '../services/feedback/corrections';
 import { displayCondition } from '../data/labels';
 import { useThemeVersion } from '../useThemeVersion';
+import { journalText } from '../services/insight/text';
+import { t } from '../i18n';
 
 const DAY = 86400000;
 
@@ -48,15 +50,15 @@ export default function ShareCard() {
   if (!plant) return <Page title="Share Progress" back><Banner tone="error" text="Plant not found." /><Button label="Home" icon="home-outline" onPress={goHome} /></Page>;
 
   const summary = [
-    `${plant.name} (${plant.crop}) — Day ${days} of care`,
-    condition ? `Started with: ${condition}${diagnoses[0]?.isMock ? ' (sample diagnosis)' : ''}` : null,
-    tasks.length ? `Care tasks done: ${done}/${tasks.length}` : null,
-    observation ? `My observation: ${observation.text.replace(' (user observation, not a model conclusion)', '')}` : null,
-    'Tracked with Urban Agri-Care',
+    t('{name} ({crop}), day {n} of care', { name: plant.name, crop: t(plant.crop), n: days }),
+    condition ? `${t('Started with: {condition}', { condition: t(condition) })}${diagnoses[0]?.isMock ? ` ${t('(sample diagnosis)')}` : ''}` : null,
+    tasks.length ? t('Care tasks done: {done}/{total}', { done, total: tasks.length }) : null,
+    observation ? t('My observation: {text}', { text: journalText(observation.text) }) : null,
+    t('Tracked with Urban Agri-Care'),
   ].filter(Boolean).join('\n');
 
   const shareText = async () => {
-    const result = await Share.share({ message: summary, title: `${plant.name} progress` });
+    const result = await Share.share({ message: summary, title: t('{name} progress', { name: plant.name }) });
     setMessage(result.action === Share.sharedAction ? 'Progress card shared.' : '');
   };
   // Share the card itself as a picture. The card is redrawn without its buttons first, then captured.
@@ -69,7 +71,7 @@ export default function ShareCard() {
       await new Promise((resolve) => setTimeout(resolve, 400));
       const uri = await captureRef(cardRef, { format: 'png', quality: 1, result: 'tmpfile' });
       setExporting(false);
-      await Sharing.shareAsync(uri, { mimeType: 'image/png', dialogTitle: `${plant.name} progress`, UTI: 'public.png' });
+      await Sharing.shareAsync(uri, { mimeType: 'image/png', dialogTitle: t('{name} progress', { name: plant.name }), UTI: 'public.png' });
     } catch {
       setExporting(false);
       try { await shareText(); } catch { setMessage('Could not share. Try again.'); }
@@ -82,15 +84,15 @@ export default function ShareCard() {
     </ScrollView> : null}
     <View ref={cardRef} collapsable={false} style={s.card}>
       <View style={s.cardTop}>
-        <Text style={ui.label}>Recovery card</Text>
-        <View style={s.dayBadge}><Text style={s.dayNum}>{days}</Text><Text style={s.dayLabel}>{days === 1 ? 'day' : 'days'}</Text></View>
+        <Text style={ui.label}>{t('Recovery card')}</Text>
+        <View style={s.dayBadge}><Text style={s.dayNum}>{days}</Text><Text style={s.dayLabel}>{t(days === 1 ? 'day' : 'days')}</Text></View>
       </View>
       <Text style={s.name}>{plant.name}</Text>
-      <Text style={ui.italic}>{plant.crop}{condition ? ` · ${condition}` : ''}</Text>
+      <Text style={ui.italic}>{t(plant.crop)}{condition ? ` · ${t(condition)}` : ''}</Text>
 
       <BeforeAfter exporting={exporting} before={first?.photoUri ? { uri: first.photoUri, createdAt: first.createdAt } : undefined} now={latest?.photoUri ? { uri: latest.photoUri, createdAt: latest.createdAt } : undefined} />
 
-      {observation ? <View style={s.quote}><Icon name="chatbubble-ellipses-outline" size={16} color={theme.muted} /><Text style={s.quoteText}>{observation.text.replace(' (user observation, not a model conclusion)', '')}</Text></View> : null}
+      {observation ? <View style={s.quote}><Icon name="chatbubble-ellipses-outline" size={16} color={theme.muted} /><Text style={s.quoteText}>{journalText(observation.text)}</Text></View> : null}
       <View style={s.brandRow}><Icon name="leaf" size={14} /><Text style={s.brand}>Urban Agri-Care</Text></View>
     </View>
 

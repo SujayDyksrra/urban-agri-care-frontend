@@ -1,3 +1,4 @@
+import { t } from '../i18n';
 import { useEffect, useState } from 'react';
 import { Animated, Easing, Image, StyleSheet, Text, View } from 'react-native';
 
@@ -34,14 +35,14 @@ export default function AppSplash() {
   const textUp = grow.interpolate({ inputRange: [0, 1], outputRange: [16, 0] });
   const barX = fill.interpolate({ inputRange: [0, 1], outputRange: [-120, 120] });
 
-  return <View style={s.screen} accessibilityLabel="Urban Agri-Care is loading">
+  return <View style={s.screen} accessibilityLabel={t('Urban Agri-Care is loading')}>
     <View style={s.glow} />
     <Animated.View style={{ opacity: grow, transform: [{ scale }, { rotate }] }}>
       <Image source={leaf} style={s.leaf} resizeMode="contain" />
     </Animated.View>
     <Animated.View style={{ alignItems: 'center', opacity: textIn, transform: [{ translateY: textUp }] }}>
       <Text style={s.name}>Urban Agri-Care</Text>
-      <Text style={s.tagline}>Healthy leaves, happy plants</Text>
+      <Text style={s.tagline}>{t('Healthy leaves, happy plants')}</Text>
     </Animated.View>
     <View style={s.dots}>{[0, 1, 2].map((i) => {
       const start = i / 3; const peak = start + 0.2;

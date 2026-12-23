@@ -1,3 +1,4 @@
+import { t } from '../i18n';
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Sheet, useToast } from '../components/Motion';
@@ -40,29 +41,29 @@ export default function Compare() {
   const [message, setMessage] = useState('');
   const save = async () => {
     if (!plant || !choice || !ready) return;
-    const entry: JournalEntry = { id: uid('observe'), plantId, kind: 'observation', text: `${choice}${note.trim() ? ` — ${note.trim()}` : ''} (user observation, not a model conclusion)`, photos: [pair[0]!.uri, pair[1]!.uri], otherPlantId: pair.map((p) => p?.plantId).find((id) => id && id !== plantId), createdAt: new Date().toISOString() };
+    const entry: JournalEntry = { id: uid('observe'), plantId, kind: 'observation', text: `${choice}${note.trim() ? `: ${note.trim()}` : ''}`, photos: [pair[0]!.uri, pair[1]!.uri], otherPlantId: pair.map((p) => p?.plantId).find((id) => id && id !== plantId), createdAt: new Date().toISOString() };
     try { await update((old) => ({ ...old, journal: [...old.journal, entry] })); toast('Observation saved', 'checkmark-circle'); if (router.canGoBack()) router.back(); else router.replace({ pathname: '/journal', params: { plantId } }); }
     catch { setMessage('Observation was not saved.'); }
   };
   return <Page title="Compare Progress" back>
-    <Text style={ui.serifTitle}>{plant?.name ?? 'Plant not found'}</Text>
+    <Text style={ui.serifTitle}>{plant?.name ?? t('Plant not found')}</Text>
     <View style={{ height: 14 }} />
-    {!all.length ? <Card tone="soft"><View style={s.emptyRow}><Icon name="images-outline" size={26} /><Text style={s.emptyText}>No photos yet.</Text></View></Card> : <>
-      <View style={s.row}>{pair.map((photo, i) => <Pressable key={i} accessibilityRole="button" accessibilityLabel={i ? 'Choose after photo' : 'Choose before photo'} onPress={() => setPicking(i as 0 | 1)} style={s.column}>
+    {!all.length ? <Card tone="soft"><View style={s.emptyRow}><Icon name="images-outline" size={26} /><Text style={s.emptyText}>{t('No photos yet.')}</Text></View></Card> : <>
+      <View style={s.row}>{pair.map((photo, i) => <Pressable key={i} accessibilityRole="button" accessibilityLabel={t(i ? 'Choose after photo' : 'Choose before photo')} onPress={() => setPicking(i as 0 | 1)} style={s.column}>
         {photo ? <PersistedPhoto uri={photo.uri} height={170} cover /> : <View style={s.placeholder}><Icon name="add-circle-outline" size={30} color={theme.sage} /></View>}
         <View style={s.caption}><View style={s.capRow}><Pill label={i ? 'After' : 'Before'} tone={i ? 'green' : 'neutral'} /><Icon name="swap-horizontal" size={15} color={theme.muted} /></View>{photo ? <Text style={s.date}>{formatDateTime(photo.createdAt)}</Text> : null}</View>
       </Pressable>)}</View>
       {ready ? <>
       <SectionTitle title="What do you observe?" />
       <View style={s.choices}>{choices.map((item, i) => <Choice key={item} label={item} active={choice === item} icon={(['trending-down-outline', 'remove-outline', 'trending-up-outline'] as const)[i]} onPress={() => setChoice(item)} />)}</View>
-      <Input tall placeholder="Note (optional)" multiline value={note} onChangeText={setNote} />
+      <Input tall placeholder={t('Note (optional)')} multiline value={note} onChangeText={setNote} />
       <Button label="Save Observation" icon="checkmark-circle-outline" onPress={() => void save()} disabled={!choice} />
       </> : null}
     </>}
     <Sheet visible={picking !== null} onClose={() => setPicking(null)} title={picking ? 'After' : 'Before'}>
       {[{ key: 'own', list: own }, { key: 'others', list: others }].filter((g) => g.list.length).map((g) => <View key={g.key}>
-        {g.key === 'others' ? <Text style={[ui.label, { marginVertical: 8 }]}>Other plants</Text> : null}
-        <View style={s.grid}>{g.list.map((photo) => { const on = pair[picking ?? 0]?.id === photo.id; const taken = photo.id === otherId; return <Pressable key={photo.id} accessibilityRole="button" accessibilityState={{ disabled: taken }} disabled={taken} accessibilityLabel={`Photo ${formatDateTime(photo.createdAt)}`} onPress={() => choose(photo)} style={[s.tile, on && s.tileOn, taken && { opacity: 0.35 }]}>
+        {g.key === 'others' ? <Text style={[ui.label, { marginVertical: 8 }]}>{t('Other plants')}</Text> : null}
+        <View style={s.grid}>{g.list.map((photo) => { const on = pair[picking ?? 0]?.id === photo.id; const taken = photo.id === otherId; return <Pressable key={photo.id} accessibilityRole="button" accessibilityState={{ disabled: taken }} disabled={taken} accessibilityLabel={t('Photo {when}', { when: formatDateTime(photo.createdAt) })} onPress={() => choose(photo)} style={[s.tile, on && s.tileOn, taken && { opacity: 0.35 }]}>
           <PersistedPhoto uri={photo.uri} height={100} cover />
           <Text style={s.tileText} numberOfLines={1}>{g.key === 'others' ? plantName(photo.plantId) : formatDateTime(photo.createdAt)}</Text>
         </Pressable>; })}</View>

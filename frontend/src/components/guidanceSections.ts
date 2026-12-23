@@ -124,8 +124,8 @@ const isFormatNote = (text: string) => text.length < 100
 export function sectionIcon(title: string): string {
   const t = title.toLowerCase();
   if (/reference|summary|table|at a glance|overview/.test(t)) return 'grid-outline';
-  if (/prevent|avoid|protect/.test(t)) return 'shield-checkmark-outline';
-  if (/quick|fix|treat|cure|control|spray|fungicide|contain|sanit|immediate/.test(t)) return 'medkit-outline';
+  if (/prevent|avoid|protect|cegah|elak/.test(t)) return 'shield-checkmark-outline';
+  if (/quick|fix|treat|cure|control|spray|fungicide|contain|sanit|immediate|rawat|pantas/.test(t)) return 'medkit-outline';
   if (/water|irrigat/.test(t)) return 'water-outline';
   if (/follow|monitor|check|next|schedule|week/.test(t)) return 'calendar-outline';
   if (/cause|symptom|about|what|diagnos/.test(t)) return 'information-circle-outline';

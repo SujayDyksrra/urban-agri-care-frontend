@@ -1,3 +1,4 @@
+import { t } from '../i18n';
 import { useState } from 'react';
 import { Platform, Pressable, StyleSheet, Text, View, type StyleProp, type TextStyle } from 'react-native';
 import DateTimePicker, { DateTimePickerAndroid } from '@react-native-community/datetimepicker';
@@ -17,9 +18,9 @@ export default function TimePicker({ value, onChange, label, textStyle }: { valu
   if (Platform.OS === 'web') {
     const step = (delta: number) => onChange((((value + delta) % 1440) + 1440) % 1440);
     return <View style={s.webRow}>
-      <Pressable accessibilityRole="button" accessibilityLabel={`${label} earlier`} onPress={() => step(-15)} style={s.webBtn} hitSlop={6}><Icon name="remove" size={16} color={theme.text} /></Pressable>
+      <Pressable accessibilityRole="button" accessibilityLabel={t('{label} earlier', { label: t(label) })} onPress={() => step(-15)} style={s.webBtn} hitSlop={6}><Icon name="remove" size={16} color={theme.text} /></Pressable>
       <Text style={[s.value, textStyle]}>{formatTime(value)}</Text>
-      <Pressable accessibilityRole="button" accessibilityLabel={`${label} later`} onPress={() => step(15)} style={s.webBtn} hitSlop={6}><Icon name="add" size={16} color={theme.text} /></Pressable>
+      <Pressable accessibilityRole="button" accessibilityLabel={t('{label} later', { label: t(label) })} onPress={() => step(15)} style={s.webBtn} hitSlop={6}><Icon name="add" size={16} color={theme.text} /></Pressable>
     </View>;
   }
   const press = () => {
@@ -28,7 +29,7 @@ export default function TimePicker({ value, onChange, label, textStyle }: { valu
     } else setOpen((v) => !v);
   };
   return <View>
-    <Pressable accessibilityRole="button" accessibilityLabel={`${label}, ${formatTime(value)}. Change time`} onPress={press} hitSlop={6} style={({ pressed }) => [s.chip, pressed && { opacity: 0.6 }]}>
+    <Pressable accessibilityRole="button" accessibilityLabel={t('{label}, {time}. Change time', { label: t(label), time: formatTime(value) })} onPress={press} hitSlop={6} style={({ pressed }) => [s.chip, pressed && { opacity: 0.6 }]}>
       <Icon name="time-outline" size={15} color={theme.primary} />
       <Text style={[s.value, textStyle]}>{formatTime(value)}</Text>
     </Pressable>

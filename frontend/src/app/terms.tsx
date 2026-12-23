@@ -1,46 +1,24 @@
-import { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import { Banner, Button, Card, goBack, Page, ui } from '../components/Ui';
-import { TERMS_CONTACT, TERMS_VERSION, hasConsent, termsSections } from '../data/terms';
-import { Dialog, useToast } from '../components/Motion';
-import { useLocalStore } from '../services/storage/LocalStore';
+import { Card, Page, ui } from '../components/Ui';
+import { TERMS_CONTACT, TERMS_VERSION, termsSections } from '../data/terms';
+import { t } from '../i18n';
+import { L } from '../services/insight/text';
 import { font, theme, type, lineHeight, themed } from '../theme';
-import { formatDate } from '../utils/dates';
 import { useThemeVersion } from '../useThemeVersion';
+import { formatDate } from '../utils/dates';
 
+/** What the app does with the user's data, in plain words. Opened from Settings and from the welcome steps. */
 export default function Terms() {
   useThemeVersion();
-  const { data, update } = useLocalStore();
-  const [error, setError] = useState('');
-  const [confirm, setConfirm] = useState(false);
-  const toast = useToast();
-  const agreed = hasConsent(data.consent);
-  const agree = async () => {
-    try { await update((old) => ({ ...old, consent: { version: TERMS_VERSION, acceptedAt: new Date().toISOString() } })); toast('Thanks! Sharing is on'); goBack(); }
-    catch { setError('Could not save. Try again.'); }
-  };
-  // Withdrawing stops future sharing: unsent corrections are taken out of the queue too.
-  const withdraw = async () => {
-    try { await update((old) => ({ ...old, consent: undefined, diagnoses: old.diagnoses.map((item) => item.correction && !item.correction.sentAt ? { ...item, correction: { ...item.correction, share: false } } : item) })); setConfirm(false); toast('Consent withdrawn'); }
-    catch { setError('Could not save. Try again.'); }
-  };
-  return <Page title="Terms" back>
+  return <Page title="Terms and privacy" back>
     <Card>
-      {termsSections.map((section, i) => <View key={section.title} style={i ? s.section : null}>
-        <Text style={ui.serifMedium}>{section.title}</Text>
-        <Text style={s.body}>{section.body}</Text>
+      {termsSections.map((section, i) => <View key={section.title[0]} style={i ? s.section : null}>
+        <Text style={ui.serifMedium}>{L(...section.title)}</Text>
+        <Text style={s.body}>{L(...section.body)}</Text>
       </View>)}
-      <Text style={s.meta}>Contact: {TERMS_CONTACT}</Text>
-      <Text style={s.meta}>Version {TERMS_VERSION}</Text>
+      <Text style={s.meta}>{t('Contact: {who}', { who: TERMS_CONTACT })}</Text>
+      <Text style={s.meta}>{t('Updated {date}', { date: formatDate(`${TERMS_VERSION}T00:00:00`) })}</Text>
     </Card>
-    {error ? <Banner tone="error" text={error} /> : null}
-    {agreed
-      ? <><Banner tone="ok" text={`Agreed on ${formatDate(data.consent!.acceptedAt)}`} /><Button label="Withdraw Consent" icon="close-circle-outline" outline onPress={() => setConfirm(true)} /></>
-      : <><Button label="I Agree" icon="checkmark" onPress={() => void agree()} /><Button label="Not Now" outline onPress={goBack} /></>}
-    <Dialog visible={confirm} onClose={() => setConfirm(false)} icon="alert-circle" color={theme.danger} title="Withdraw consent?" message="No more photos will be shared. Photos already sent stay until you ask the team to delete them." actions={[
-      { label: 'Withdraw', kind: 'danger', onPress: () => void withdraw() },
-      { label: 'Keep Sharing', kind: 'plain', onPress: () => setConfirm(false) },
-    ]} />
   </Page>;
 }
 

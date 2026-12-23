@@ -14,6 +14,7 @@ import { useThemeVersion } from '../useThemeVersion';
 import AppSplash, { useMinimumTime } from '../components/AppSplash';
 import { initNotifications } from '../services/reminders/local';
 import { useEffect } from 'react';
+import { wakeServer } from '../services/api/client';
 
 const tabScreens = ['index', 'schedule', 'plants', 'history', 'welcome'];
 
@@ -33,6 +34,8 @@ export default function Layout() {
   useThemeVersion();
   // Reminders that fire while the app is open must show too (iPhone hides them without a handler).
   useEffect(() => { initNotifications(); }, []);
+  // The free server sleeps when unused. Waking it now means the first scan does not wait for it.
+  useEffect(() => { wakeServer(); }, []);
   // One font family for the whole app. Bundled with the app, so it works offline and in Expo Go.
   const [loaded, failed] = useFonts({
     [font.regular]: PlusJakartaSans_400Regular,

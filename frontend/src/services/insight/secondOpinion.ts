@@ -33,7 +33,7 @@ export function secondOpinionIntro(guesses: [Candidate, Candidate], saved: boole
   const [best, next] = guesses;
   const pct = (c: number) => `${Math.round(c * 100)}%`;
   const bar = pct(SECOND_OPINION_BELOW);
-  if (saved) return L('Not fully sure. Two best guesses:', 'Kurang pasti. Dua tekaan terbaik:');
+  if (saved) return L('See which photo looks more like your leaf.', 'Lihat gambar mana yang lebih serupa dengan daun anda.');
   if (best.confidence - next.confidence < CLOSE_GAP) return L(`Torn between two (${pct(best.confidence)} vs ${pct(next.confidence)}). Tap the right one to save it.`, `Ragu antara dua (${pct(best.confidence)} lawan ${pct(next.confidence)}). Ketik yang betul untuk simpan.`);
   return L(`Best guess ${pct(best.confidence)}, below the ${bar} needed. Tap the right one to save it.`, `Tekaan terbaik ${pct(best.confidence)}, bawah ${bar} yang perlu. Ketik yang betul untuk simpan.`);
 }

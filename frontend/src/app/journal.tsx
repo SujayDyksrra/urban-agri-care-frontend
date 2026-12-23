@@ -41,7 +41,7 @@
 //       if (!uri) return;
 //       const entry: JournalEntry = { id: `photo-${Date.now()}`, plantId, kind: 'photo', text: 'Photo added', photoUri: uri, createdAt: new Date().toISOString() };
 //       await update((old) => ({ ...old, journal: [...old.journal, entry] })); setMessage('Photo copied and saved to this plant.');
-//     } catch (cause) { setMessage(`Photo was not saved: ${String(cause)}`); }
+//     } catch (cause) { console.log('[journal] photo not saved:', cause); setMessage(cause instanceof Error ? cause.message : 'Not saved. Try again.'); }
 //   };
 //   const timeline = [...diagnoses.map((item) => ({ id: item.id, kind: 'diagnosis' as const, createdAt: item.createdAt, text: `Scan: ${item.condition}`, photoUri: undefined as string | undefined })), ...entries.filter((entry) => entry.kind !== 'task' || data.plans.some((plan) => plan.plantId === plantId && plan.tasks.some((task) => task.id === entry.taskId && task.done)))].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 //   const latestPhoto = entries.find((entry) => entry.photoUri)?.photoUri;
@@ -112,6 +112,7 @@ import { font, shadow, theme, type, lineHeight, themed } from '../theme';
 import { formatWhen } from '../utils/dates';
 import { effective } from '../services/feedback/corrections';
 import { displayCondition } from '../data/labels';
+import { savedCrop } from '../services/plants/crops';
 import { Dialog, Sheet, useToast } from '../components/Motion';
 import { cancelCheckIn, syncSlotReminders } from '../services/reminders/local';
 import { goHome } from '../components/Ui';
@@ -124,7 +125,7 @@ import { exportPlantReport } from '../services/report/export';
 import HealthRing, { bandColour } from '../components/HealthRing';
 import { RecoveryCard } from '../components/InsightCards';
 import { plantHealthScore, recoveryTimeline } from '../services/insight/health';
-import { L } from '../services/insight/text';
+import { L, journalText } from '../services/insight/text';
 
 const localDay = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
@@ -138,7 +139,7 @@ const FILTERS: { key: TimelineFilter; label: string; icon: IconName }[] = [
 ];
 type TimelineItem = { id: string; kind: JournalEntry['kind'] | 'diagnosis'; createdAt: string; text: string; photoUri?: string; photos?: string[]; otherPlantId?: string };
 /** The timeline shows the short version; the full text opens on tap. */
-const summary = (text: string) => text.replace(' (user observation, not a model conclusion)', '');
+const summary = (text: string) => journalText(text);
 
 export default function Journal() {
   useThemeVersion();
@@ -197,7 +198,7 @@ export default function Journal() {
       // Photo files nothing shows any more are freed from the phone.
       const after = kept.data;
       if (after) photos.forEach((uri) => deleteFileIfUnused(after, uri));
-      setConfirmDelete(false); toast(`${plant.name} deleted`, 'trash'); goHome(); router.push('/plants');
+      setConfirmDelete(false); toast(t('{plant} deleted', { plant: plant.name }), 'trash'); goHome(); router.push('/plants');
     } catch { setConfirmDelete(false); setMessage('Plant was not deleted.'); }
   };
   /** Deletes one scan (with its guidance) or one journal entry; the plant and everything else stay. */
@@ -221,13 +222,13 @@ export default function Journal() {
   /** Completed-task entries follow the care plan's checkboxes, so they are undone there instead. */
   const canDelete = (item: TimelineItem) => item.kind !== 'task';
   const timeline: TimelineItem[] = [
-    ...diagnoses.map((item) => ({ id: item.id, kind: 'diagnosis' as const, createdAt: item.createdAt, text: `Scan: ${displayCondition(item.condition)}`, photoUri: item.photoUri })),
+    ...diagnoses.map((item) => ({ id: item.id, kind: 'diagnosis' as const, createdAt: item.createdAt, text: t('Scan: {condition}', { condition: t(displayCondition(item.condition)) }), photoUri: item.photoUri })),
     ...entries.filter((entry) => entry.kind !== 'task' || data.plans.some((plan) => plan.plantId === plantId && plan.tasks.some((task) => task.id === entry.taskId && task.done))),
   ].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   const shown = timeline.filter((item) => filter === 'all' || item.kind === filter || (filter === 'note' && item.kind === 'task'));
   // A comparison can use another plant's photo: name that plant so it does not read as this plant's progress.
   const ownerOf = (uri: string) => data.journal.find((e) => e.photoUri === uri)?.plantId ?? data.diagnoses.find((d) => d.photoUri === uri)?.plantId;
-  const otherPlant = (item: TimelineItem) => { const id = item.otherPlantId ?? item.photos?.map(ownerOf).find((owner) => owner && owner !== plantId); return id ? data.plants.find((p) => p.id === id)?.name ?? 'another plant' : undefined; };
+  const otherPlant = (item: TimelineItem) => { const id = item.otherPlantId ?? item.photos?.map(ownerOf).find((owner) => owner && owner !== plantId); return id ? data.plants.find((p) => p.id === id)?.name ?? t('another plant') : undefined; };
   const kinds = new Set<string>(timeline.map((item) => item.kind === 'task' ? 'note' : item.kind));
   const filters = FILTERS.filter((f) => f.key === 'all' || kinds.has(f.key));
   const latestPhoto = entries.find((entry) => entry.photoUri)?.photoUri ?? diagnoses.find((item) => item.photoUri)?.photoUri;
@@ -240,8 +241,8 @@ export default function Journal() {
     <View style={s.sheet}>
       {renaming ? <InputAction icon="pricetag-outline" placeholder="Plant nickname" value={newName} onChangeText={setNewName} action="Save" onAction={() => void rename()} /> : <View style={s.nameRow}>
         <Text style={[ui.serifTitle, { flex: 1 }]}>{plant.name}</Text>
-        <Pressable accessibilityRole="button" accessibilityLabel="Rename plant" onPress={() => { setNewName(plant.name); setRenaming(true); }} hitSlop={8} style={s.editBtn}><Icon name="create-outline" size={18} color={theme.muted} /></Pressable>
-        <Pressable accessibilityRole="button" accessibilityLabel="Delete plant" onPress={() => setConfirmDelete(true)} hitSlop={8} style={s.editBtn}><Icon name="trash-outline" size={18} color={theme.danger} /></Pressable>
+        <Pressable accessibilityRole="button" accessibilityLabel={t('Rename plant')} onPress={() => { setNewName(plant.name); setRenaming(true); }} hitSlop={8} style={s.editBtn}><Icon name="create-outline" size={18} color={theme.muted} /></Pressable>
+        <Pressable accessibilityRole="button" accessibilityLabel={t('Delete plant')} onPress={() => setConfirmDelete(true)} hitSlop={8} style={s.editBtn}><Icon name="trash-outline" size={18} color={theme.danger} /></Pressable>
       </View>}
       <Text style={ui.italic}>{t(plant.crop)}</Text>
       <View style={s.metaRow}><View style={s.metaItem}><Icon name="pulse-outline" size={15} color={theme.muted} /><Text style={s.meta}>{t(diagnoses.length === 1 ? '{n} diagnosis' : '{n} diagnoses', { n: diagnoses.length })}</Text></View><View style={s.metaItem}><Icon name="book-outline" size={15} color={theme.muted} /><Text style={s.meta}>{t(entries.length === 1 ? '{n} journal entry' : '{n} journal entries', { n: entries.length })}</Text></View></View>
@@ -254,6 +255,7 @@ export default function Journal() {
         <Chip icon="document-text-outline" label={exporting ? 'Making PDF…' : 'PDF report'} active={exporting} onPress={() => void exportReport()} />
       </View>
     </View>
+    {savedCrop(plant) ? <Button label={L('Check this plant', 'Periksa pokok ini')} icon="scan-outline" onPress={() => router.push({ pathname: '/scan', params: { plantId } })} /> : null}
     <HealthCard data={data} plantId={plantId} />
     {diagnoses.length ? <RecoveryCard recovery={recoveryTimeline(data.diagnoses, plantId)} /> : null}
     <Notice message={message} onClear={() => setMessage('')} />
@@ -269,17 +271,17 @@ export default function Journal() {
           <View style={{ flex: 1, minWidth: 0 }}>
             <Text style={s.tlDate}>{formatWhen(entry.createdAt)}</Text>
             <Text style={s.text} numberOfLines={2}>{summary(entry.text)}</Text>
-            {otherPlant(entry) ? <Text style={s.vs} numberOfLines={1}>vs {otherPlant(entry)}</Text> : null}
+            {otherPlant(entry) ? <Text style={s.vs} numberOfLines={1}>{t('vs {plant}', { plant: otherPlant(entry)! })}</Text> : null}
           </View>
           {(entry.photos?.length ? entry.photos.slice(0, 2) : entry.photoUri ? [entry.photoUri] : []).map((uri, i) => <View key={`${uri}-${i}`} style={s.tlThumb}><PersistedPhoto uri={uri} height={52} cover /></View>)}
-          {canDelete(entry) ? <Pressable accessibilityRole="button" accessibilityLabel={entry.kind === 'diagnosis' ? 'Delete diagnosis' : 'Delete entry'} onPress={() => setDeletingEntry(entry)} hitSlop={8} style={s.tlDelete}><Icon name="trash-outline" size={16} color={theme.danger} /></Pressable>
+          {canDelete(entry) ? <Pressable accessibilityRole="button" accessibilityLabel={t(entry.kind === 'diagnosis' ? 'Delete diagnosis' : 'Delete entry')} onPress={() => setDeletingEntry(entry)} hitSlop={8} style={s.tlDelete}><Icon name="trash-outline" size={16} color={theme.danger} /></Pressable>
             : <Icon name="chevron-forward" size={15} color={theme.muted} />}
         </View>
       </Pressable>
     </View>) : <Info>No entries yet.</Info>}
     <Sheet visible={!!openEntry} onClose={() => setOpenEntry(null)} title={openEntry ? formatWhen(openEntry.createdAt) : ''}>
       {openEntry ? <>
-        <Text style={s.detailText}>{openEntry.text}</Text>
+        <Text style={s.detailText}>{summary(openEntry.text)}</Text>
         {openEntry.photos?.length ? <View style={s.pairRow}>{openEntry.photos.slice(0, 2).map((uri, i) => <View key={`${uri}-${i}`} style={{ flex: 1 }}><PersistedPhoto uri={uri} height={200} cover /><Text style={s.pairLabel}>{i ? 'After' : 'Before'}</Text></View>)}</View>
           : openEntry.photoUri ? <View style={{ marginTop: 12 }}><PersistedPhoto uri={openEntry.photoUri} height={280} /></View> : null}
         {openEntry.kind === 'observation' && openEntry.photos?.length ? <Button label="Share" icon="share-social-outline" outline onPress={() => { const id = openEntry.id; setOpenEntry(null); router.push({ pathname: '/share', params: { plantId, observationId: id } }); }} /> : null}
@@ -289,9 +291,9 @@ export default function Journal() {
     </Sheet>
     <Dialog visible={!!deletingEntry} onClose={() => setDeletingEntry(null)} icon="trash-outline" color={theme.danger}
       title={deletingEntry?.kind === 'diagnosis' ? 'Delete this diagnosis?' : 'Delete this entry?'}
-      message={deletingEntry?.kind === 'diagnosis' ? `${summary(deletingEntry.text)}. It is removed from this plant, History and the Gallery, with the care plan and schedule steps made from it. ${plant.name} stays.` : `${plant.name} and its other entries stay.`}
+      message={deletingEntry?.kind === 'diagnosis' ? t('{what}. It is removed from this plant, History and the Gallery, with the care plan and schedule steps made from it. {plant} stays.', { what: summary(deletingEntry.text), plant: plant.name }) : t('{plant} and its other entries stay.', { plant: plant.name })}
       actions={[{ label: 'Delete', kind: 'danger', onPress: () => void removeEntry() }, { label: 'Cancel', kind: 'plain', onPress: () => setDeletingEntry(null) }]} />
-    <Dialog visible={confirmDelete} onClose={() => setConfirmDelete(false)} icon="trash-outline" color={theme.danger} title={`Delete ${plant.name}?`} message="Its scans in History, care plans, schedule steps, reminders, journal and photos are removed." actions={[
+    <Dialog visible={confirmDelete} onClose={() => setConfirmDelete(false)} icon="trash-outline" color={theme.danger} title={t('Delete {plant}?', { plant: plant.name })} message="Its scans in History, care plans, schedule steps, reminders, journal and photos are removed." actions={[
       { label: 'Delete', kind: 'danger', onPress: () => { setLeaving(true); void removePlant(); } },
       { label: 'Cancel', kind: 'plain', onPress: () => setConfirmDelete(false) },
     ]} />

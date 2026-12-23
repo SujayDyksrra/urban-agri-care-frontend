@@ -4,10 +4,63 @@
 
 | File | What it is |
 |---|---|
-| `disease_classifier.tflite` + `disease_class_names.json` | MobileNetV2, 26 leaf classes (chilli, pepper, potato, rice, tomato), v3 (trained with 7,219 extra rice photos). Two outputs: class probabilities and the feature vector used by the open-set check. |
+| `disease_classifier.tflite` + `disease_class_names.json` | MobileNetV2, 26 leaf classes (chilli, pepper, potato, rice, tomato), v4. Two outputs: class probabilities and the feature vector used by the open-set check. |
 | `crop_classifier.tflite` + `crop_names.json` | Which crop the leaf is from (5 classes); reported in `details.crop`. |
+| `field_head.npz` | Small extra layers for a known plant (diseases, and healthy or not), trained on real field photos (`field_head.py`, below). |
 | `gate_classifier.tflite` + `gate_names.json` | Is this a supported leaf, another plant's leaf, or not a leaf at all? |
 | `decision.json` | Thresholds for the checks, all chosen on validation photos, and which checks are on. |
+
+## How a scan works
+
+The app sends the photo first, then asks "Which plant is this?", then asks for the diagnosis.
+
+| Request | What it does |
+|---|---|
+| `POST /photo-check?source=camera\|gallery` | `ok`, `not_leaf` or `retake` with one `problem` (`too_dark`, `too_bright`, `blurry`, `leaf_too_small`). A gallery photo is never `retake`. The app asks for a retake at most twice, then uses the photo as it is. |
+| `POST /diagnose?source=…&crop=…&force=…` | `crop` is `Tomato`, `Chilli`, `Pepper,_bell`, `Potato`, `Rice` or `unknown`. A named plant is compared only with its own diseases and always gets an answer. For `unknown`, Pl@ntNet and the model work it out; if they can't, the answer is a 422 with `reason: which_plant` and `likely_crops`. `force=true` gives the best guess anyway. |
+| `POST /frame-check` | One live camera frame: `ready`, `not_leaf` or `problem`. Runs only on this server, so it uses no Pl@ntNet quota. |
+| `POST /identify?organ=leaf\|flower\|fruit\|bark\|auto` | Names any plant with Pl@ntNet from `file` and up to four more photos (`more`), with example photos and their credits. Never a diagnosis. |
+
+Without `crop`, `/diagnose` keeps the older strict behaviour described below, for installed builds that do not ask the question.
+
+### Known plant and the field head
+
+With a known plant, three views of the photo are averaged and only that plant's classes are compared. `field_head.npz` then adds
+a disease layer for tomato, potato and bell pepper (weight 0.7) and a healthy-or-not layer for all five plants. Both are logistic
+layers on the model's features, trained by `tools/train_field_head.py`. Retrain them whenever `disease_classifier.tflite`
+changes; for any other model file they are ignored.
+
+First answer right with the plant given, on 3,767 independent field photos from 14 open sources. Each source is judged by layers
+that never saw it. "Before" is the model alone.
+
+| Plant | Right, before | Right, now | Healthy leaves right, before | now | Diseased leaves right, before | now |
+|---|---|---|---|---|---|---|
+| Tomato | 27.0% | 44.0% | 18.7% | 87.8% | 28.8% | 34.8% |
+| Potato | 61.0% | 74.7% | 94.1% | 94.4% | 24.1% | 52.7% |
+| Bell pepper | 84.1% | 97.4% | 82.8% | 99.0% | 86.5% | 94.2% |
+| Chilli | 53.9% | 64.7% | 42.8% | 78.1% | 61.8% | 55.1% |
+| Rice | 48.3% | 49.7% | 64.6% | 71.2% | 42.0% | 41.4% |
+| All | 43.2% | 54.5% | 58.1% | 84.4% | 36.8% | 41.6% |
+
+Limits: 18% of diseased leaves are called healthy (9.5% before), most often on potato (27%), and tomato spider mites and target
+spot are almost never found. Answers with 60% confidence or more are right 73% of the time. The healthy layer's settings
+(`HEALTHY_MIX`) were chosen on these same photos, so expect slightly lower numbers on new ones. Bell pepper has only 151 photos.
+
+Field photos used for training (CC BY 4.0 unless noted). PlantWild and four small sources are used for testing only.
+
+- Potato: Irish Potato Imagery Dataset, Tanzania (zenodo.org/records/8286529); Sanchez-Sanchez, Minguillo-Rubio & Arcila-Diaz, Peru
+  (data.mendeley.com/datasets/kh8xjh2zyh).
+- Chilli: M, K. & Seethapathy, P., Chilli Leaf Curl Virus Dataset (doi.org/10.6084/m9.figshare.32820110); COLD, Karnataka
+  (data.mendeley.com/datasets/tf9dtfz9m6/2); Cercospora Leaf Spot in Chili Pepper (zenodo.org/records/13272039); hot pepper leaves,
+  Ethiopia (zenodo.org/records/17087046).
+- Rice: Masud et al., IoT-RiceMobileNet (zenodo.org/records/21140529); Paddy Disease w/ Non Rice Feature (zenodo.org/records/15465369).
+- Tomato: Shafay, M., AD Dataset (doi.org/10.6084/m9.figshare.31145998.v2); tomatica, West Java
+  (huggingface.co/datasets/tomatica/tomato-leaf-disease); Nieuwenhuizen, Kool & Hemming, spider mite damage, CC0
+  (data.4tu.nl/datasets/2f504942-4d23-462f-a3a9-ded817017bbb/1).
+
+PlantDoc: Singh et al., 2020, https://github.com/pratikkayal/PlantDoc-Dataset, licence CC BY 4.0.
+
+## Older route: `/diagnose` without `crop`
 
 `/diagnose` checks each photo in this order and answers HTTP 422 with a plain message when it turns it away:
 
@@ -64,7 +117,7 @@ Tests: `python -m pytest tests -q` (set `TEST_LEAF_DIR` to a folder of class sub
 * When the model is not sure (below the 0.45 threshold) the 422 answer keeps the same `detail` and adds `second_opinion`:
   the two best guesses, so the app can show them side by side and suggest the next photo.
 * `POST /diagnose/live` (multipart `file`): a quick answer for the live camera, always HTTP 200 for a readable photo, with
-  `status` = `ok` / `not_sure` / `unsupported` / `not_leaf` / `retake`. No heatmap, severity or Pl@ntNet call.
+  `status` = `ok` / `not_sure` / `unsupported` / `not_leaf` / `retake`. No heatmap, severity or Pl@ntNet call. Kept for installed builds; the app now uses `/frame-check`.
 * `POST /leaf-chat` (`label`, `question`, optional `confidence`, `severity`, `affected_percent`, `care_guidance`, `history`,
   `language`): answers questions about one scan from that scan and its treatments.json record. Questions about fruit, harvest,
   eating or cooking, or about anything other than the leaf, are refused politely (`leaf_topic.py`, without calling the AI

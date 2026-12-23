@@ -185,7 +185,7 @@ export function Sheet({ visible, onClose, title, children }: PropsWithChildren<{
   return <Modal transparent visible={mounted} animationType="none" onRequestClose={onClose} statusBarTranslucent>
     <Animated.View style={[s.backdrop, { opacity: motion.fade }]}><Pressable accessibilityLabel={t('Close')} style={StyleSheet.absoluteFill} onPress={onClose} /></Animated.View>
     <Animated.View {...gesture.content.panHandlers} style={[s.sheet, lift, { transform: [{ translateY: motion.slide }] }]}>
-      <View {...gesture.bar.panHandlers} style={s.handleArea} accessibilityRole="button" accessibilityLabel={t('Close')} accessibilityHint="Swipe down or tap to close"><View style={s.handle} /></View>
+      <View {...gesture.bar.panHandlers} style={s.handleArea} accessibilityRole="button" accessibilityLabel={t('Close')} accessibilityHint={t('Swipe down or tap to close')}><View style={s.handle} /></View>
       <View {...gesture.grab.panHandlers}>
         {title ? <View style={s.sheetHead}><Text style={s.sheetTitle}>{t(title)}</Text><Pressable accessibilityRole="button" accessibilityLabel={t('Close')} onPress={onClose} hitSlop={10} style={s.close}><Ionicons name="close" size={20} color={theme.text} /></Pressable></View> : null}
       </View>
@@ -252,7 +252,7 @@ export function ToastProvider({ children }: PropsWithChildren) {
     {toast ? <View pointerEvents="box-none" style={s.toastWrap}>
       <Animated.View accessibilityLiveRegion="polite" style={[s.toast, { opacity: value, transform: [{ translateY: value.interpolate({ inputRange: [0, 1], outputRange: [-40, 0] }) }, { scale: value.interpolate({ inputRange: [0, 1], outputRange: [0.9, 1] }) }] }]}>
         <Ionicons name={toast.icon} size={18} color="#fff" /><Text style={s.toastText} numberOfLines={2}>{t(toast.text)}</Text>
-        {toast.action ? <Pressable accessibilityRole="button" accessibilityLabel={toast.action.label} hitSlop={10} onPress={() => { const run = toast.action!.onPress; if (timer.current) clearTimeout(timer.current); hide(); run(); }} style={s.toastAction}><Text style={s.toastActionText}>{t(toast.action.label)}</Text></Pressable> : null}
+        {toast.action ? <Pressable accessibilityRole="button" accessibilityLabel={t(toast.action.label)} hitSlop={10} onPress={() => { const run = toast.action!.onPress; if (timer.current) clearTimeout(timer.current); hide(); run(); }} style={s.toastAction}><Text style={s.toastActionText}>{t(toast.action.label)}</Text></Pressable> : null}
       </Animated.View>
     </View> : null}
   </ToastContext.Provider>;

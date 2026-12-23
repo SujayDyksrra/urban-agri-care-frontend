@@ -1,10 +1,11 @@
+import { t } from '../i18n';
 import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Image, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
 import { Sheet } from '../components/Motion';
 import GuidanceMarkdown from '../components/GuidanceMarkdown';
 import { Banner, Chip, Page, Row } from '../components/Ui';
-import { cropLabels, displayCondition, type LabelOption } from '../data/labels';
+import { cropLabels, guideOnlyLabels, displayCondition, type LabelOption } from '../data/labels';
 import { fixtureMarkdown } from '../data/fixtures/guidance';
 import { getQuickTreatment } from '../services/api/guidance';
 import { guidanceMode } from '../services/api/client';
@@ -13,6 +14,7 @@ import { guideImage } from '../data/guideImages';
 import { L } from '../services/insight/text';
 import { font, theme, type, themed } from '../theme';
 import { useThemeVersion } from '../useThemeVersion';
+import { careMarkdown } from '../services/care/careText';
 
 /** Disease Guide: every condition the model can detect, grouped by crop. Tap one to read its treatment. */
 export default function DiseaseGuide() {
@@ -42,16 +44,17 @@ export default function DiseaseGuide() {
       <Chip icon="apps-outline" label="All" active={crop === 'All'} onPress={() => setCrop('All')} />
       {crops.map((name) => <Chip key={name} icon={cropIcon(name)} label={name} active={crop === name} onPress={() => setCrop(name)} />)}
     </ScrollView>
-    {shown.map((item) => <Row key={item.label} icon={cropIcon(item.crop)} thumb={guideImage(item.label) ? <Image source={guideImage(item.label)} style={s.thumb} accessibilityIgnoresInvertColors /> : undefined} title={displayCondition(item.condition)} subtitle={item.crop} onPress={() => show(item)} />)}
-    <Sheet visible={!!open} onClose={() => { controller.current?.abort(); setOpen(null); }} title={open ? `${open.crop} · ${displayCondition(open.condition)}` : ''}>
+    {shown.map((item) => <Row key={item.label} icon={cropIcon(item.crop)} thumb={guideImage(item.label) ? <Image source={guideImage(item.label)} style={s.thumb} accessibilityIgnoresInvertColors /> : undefined} title={t(displayCondition(item.condition))} subtitle={guideOnlyLabels.includes(item.label) ? `${t(item.crop)} · ${t('Guide only')}` : t(item.crop)} onPress={() => show(item)} />)}
+    <Sheet visible={!!open} onClose={() => { controller.current?.abort(); setOpen(null); }} title={open ? `${t(open.crop)} · ${t(displayCondition(open.condition))}` : ''}>
       {open && guideImage(open.label) ? <View style={s.photos}>
-        <View style={s.photoBox}><Image source={guideImage(open.label)} style={s.photo} accessibilityLabel={displayCondition(open.condition)} /><Text style={s.photoCap}>{L('This disease', 'Penyakit ini')}</Text></View>
-        {guideImage(`${open.label.split('___')[0]}___healthy`) ? <View style={s.photoBox}><Image source={guideImage(`${open.label.split('___')[0]}___healthy`)} style={s.photo} accessibilityLabel="Healthy leaf" /><Text style={s.photoCap}>{L('Healthy leaf', 'Daun sihat')}</Text></View> : null}
+        <View style={s.photoBox}><Image source={guideImage(open.label)} style={s.photo} accessibilityLabel={t(displayCondition(open.condition))} /><Text style={s.photoCap}>{L('This disease', 'Penyakit ini')}</Text></View>
+        {guideImage(`${open.label.split('___')[0]}___healthy`) ? <View style={s.photoBox}><Image source={guideImage(`${open.label.split('___')[0]}___healthy`)} style={s.photo} accessibilityLabel={t('Healthy leaf')} /><Text style={s.photoCap}>{L('Healthy leaf', 'Daun sihat')}</Text></View> : null}
       </View> : null}
       {open && guideImage(open.label) ? <Text style={s.photoNote}>{L('Example photos from the training dataset the AI learned from.', 'Contoh gambar daripada set data latihan yang dipelajari AI.')}</Text> : null}
+      {open && guideOnlyLabels.includes(open.label) ? <Banner text="Guide only: a photo scan can't detect this one yet." /> : null}
       {state.loading ? <View style={s.loading}><ActivityIndicator /></View> : null}
       {state.error ? <Banner tone="error" text={state.error} /> : null}
-      {state.markdown ? <GuidanceMarkdown markdown={state.markdown} /> : null}
+      {state.markdown ? <GuidanceMarkdown markdown={careMarkdown(state.markdown)} /> : null}
     </Sheet>
   </Page>;
 }

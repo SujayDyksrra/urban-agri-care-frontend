@@ -1,3 +1,4 @@
+import { t } from '../i18n';
 import { useEffect, useRef, useState } from 'react';
 import { AccessibilityInfo, Animated, Easing, Pressable, StyleSheet, Text, View, type GestureResponderEvent } from 'react-native';
 import PersistedPhoto from './PersistedPhoto';
@@ -14,7 +15,7 @@ function OpacitySlider({ value, onChange }: { value: number; onChange: (v: numbe
   return <View style={s.sliderRow}>
     <Icon name="eye-off-outline" size={16} color={theme.muted} />
     <View style={s.track} onLayout={(e) => { width.current = e.nativeEvent.layout.width || 1; }} onStartShouldSetResponder={() => true} onMoveShouldSetResponder={() => true} onResponderGrant={set} onResponderMove={set}
-      accessible accessibilityRole="adjustable" accessibilityLabel="Before photo opacity" accessibilityValue={{ min: 0, max: 100, now: Math.round(value * 100) }}
+      accessible accessibilityRole="adjustable" accessibilityLabel={t('Before photo opacity')} accessibilityValue={{ min: 0, max: 100, now: Math.round(value * 100) }}
       onAccessibilityAction={(e) => onChange(Math.max(0, Math.min(1, value + (e.nativeEvent.actionName === 'increment' ? 0.1 : -0.1))))} accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}>
       <View pointerEvents="none" style={[s.fill, { width: `${value * 100}%` }]} />
       <View pointerEvents="none" style={[s.thumb, { left: `${value * 100}%` }]} />
@@ -54,11 +55,11 @@ export default function BeforeAfter({ before, now, height = 240, exporting = fal
     {exporting ? null : <View style={s.toolbar}>
       {mode === 'overlay' ? <Pressable accessibilityRole="button" accessibilityState={{ selected: showBefore, disabled: !canCompare }} disabled={!canCompare} onPress={() => setShowBefore((v) => !v)} style={[s.toggle, showBefore && s.toggleOn, !canCompare && { opacity: 0.45 }]}>
         <Icon name="layers-outline" size={16} color={showBefore ? '#fff' : theme.primary} />
-        <Text style={[s.toggleText, showBefore && { color: '#fff' }]}>{showBefore ? 'Hide before' : 'Show before'}</Text>
-      </Pressable> : <Text style={s.modeHint}>Before and now, side by side</Text>}
-      <Pressable accessibilityRole="switch" accessibilityState={{ checked: mode === 'side' }} accessibilityLabel="Side by side view" onPress={() => { setMode((m) => (m === 'overlay' ? 'side' : 'overlay')); setShowBefore(false); }} style={[s.toggle, mode === 'side' && s.toggleOn]}>
+        <Text style={[s.toggleText, showBefore && { color: '#fff' }]}>{t(showBefore ? 'Hide before' : 'Show before')}</Text>
+      </Pressable> : <Text style={s.modeHint}>{t('Before and now, side by side')}</Text>}
+      <Pressable accessibilityRole="switch" accessibilityState={{ checked: mode === 'side' }} accessibilityLabel={t('Side by side view')} onPress={() => { setMode((m) => (m === 'overlay' ? 'side' : 'overlay')); setShowBefore(false); }} style={[s.toggle, mode === 'side' && s.toggleOn]}>
         <Icon name="git-compare-outline" size={16} color={mode === 'side' ? '#fff' : theme.primary} />
-        <Text style={[s.toggleText, mode === 'side' && { color: '#fff' }]}>Side by side</Text>
+        <Text style={[s.toggleText, mode === 'side' && { color: '#fff' }]}>{t('Side by side')}</Text>
       </Pressable>
     </View>}
 
@@ -68,15 +69,15 @@ export default function BeforeAfter({ before, now, height = 240, exporting = fal
         {canCompare ? <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { opacity: anim }]}><PersistedPhoto uri={before!.uri} height={height} cover /></Animated.View> : null}
         {/* "Add a photo" is a hint for the user, not for whoever receives the shared picture. */}
         {exporting && !main ? null : <View style={s.badges}>
-          <View style={s.badge}><Text style={s.badgeText}>{showBefore ? `Before · ${date(before)}` : main ? `Now · ${date(main)}` : 'Add a photo'}</Text></View>
+          <View style={s.badge}><Text style={s.badgeText}>{showBefore ? t('Before · {date}', { date: date(before) }) : main ? t('Now · {date}', { date: date(main) }) : t('Add a photo')}</Text></View>
         </View>}
       </View>
       {showBefore && !exporting ? <OpacitySlider value={opacity} onChange={changeOpacity} /> : null}
-      {!canCompare && main && !exporting ? <Text style={s.hint}>Add another journal photo to compare with the first one.</Text> : null}
+      {!canCompare && main && !exporting ? <Text style={s.hint}>{t('Add another journal photo to compare with the first one.')}</Text> : null}
     </> : <View style={s.side}>
       {[{ label: 'Before', shot: before }, { label: 'Now', shot: now }].map((item) => <View key={item.label} style={s.sideCol}>
         <View style={[s.box, { height: height * 0.68 }]}>{item.shot ? <PersistedPhoto uri={item.shot.uri} height={height * 0.68} cover /> : <LeafArt size={90} />}</View>
-        <Text style={s.sideLabel}>{item.label}{item.shot ? '' : ' · add a photo'}</Text>
+        <Text style={s.sideLabel}>{item.shot ? t(item.label) : t('{label} · add a photo', { label: t(item.label) })}</Text>
         {item.shot ? <Text style={s.sideDate}>{date(item.shot)}</Text> : null}
       </View>)}
     </View>}
@@ -84,7 +85,7 @@ export default function BeforeAfter({ before, now, height = 240, exporting = fal
 }
 
 const s = themed(() => StyleSheet.create({
-  toolbar: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 10 },
+  toolbar: { flexWrap: 'wrap', flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 10 },
   toggle: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingVertical: 8, paddingHorizontal: 12, borderRadius: 999, borderWidth: 1, borderColor: theme.border, backgroundColor: theme.surface },
   toggleOn: { backgroundColor: theme.primary, borderColor: theme.primary },
   toggleText: { color: theme.primary, fontFamily: font.semibold, fontSize: type.small },

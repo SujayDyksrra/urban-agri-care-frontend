@@ -1,3 +1,4 @@
+import { t } from '../i18n';
 import { useEffect, useState } from 'react';
 import { AccessibilityInfo, Animated, AppState, Easing, StyleSheet, View, type ViewStyle } from 'react-native';
 import { theme, themed } from '../theme';
@@ -109,7 +110,7 @@ export default function PlantGrowthLoader({ active = true, label = 'Analyzing le
   };
   const rotate = crop.fruit.rotate ?? '0deg';
 
-  return <View style={[s.box, compact && s.boxCompact]} accessibilityRole="progressbar" accessibilityLabel={`${label} ${crop.name}: ${growthStages[stage]}`}>
+  return <View style={[s.box, compact && s.boxCompact]} accessibilityRole="progressbar" accessibilityLabel={`${t(label)} ${t(crop.name)}: ${t(growthStages[stage])}`}>
     <View style={[s.stageArea, compact && { transform: [{ scale: 0.8 }], marginVertical: -12 }]}>
       <Animated.View style={[s.plant, { opacity: values.plant }]}>
         <Animated.View style={[s.stem, { transform: [{ scaleY: values.stem }] }]} />

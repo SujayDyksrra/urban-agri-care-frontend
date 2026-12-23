@@ -23,20 +23,20 @@ export default function PlantPicker({ plants, name, selectedId, error, onChange 
       <Icon name={selected ? 'leaf' : 'leaf-outline'} size={18} color={error ? red : theme.sage} />
       <TextInput style={s.input} placeholder={t('Plant name')} placeholderTextColor={theme.muted} value={name}
         onFocus={() => setOpen(true)} onChangeText={(value) => { onChange(value, ''); setOpen(true); }} accessibilityLabel={t('Plant name')} />
-      <Pressable accessibilityRole="button" accessibilityLabel={open ? 'Hide plants' : 'Show plants'} onPress={() => setOpen((v) => !v)} hitSlop={10} style={s.arrow}>
+      <Pressable accessibilityRole="button" accessibilityLabel={t(open ? 'Hide plants' : 'Show plants')} onPress={() => setOpen((v) => !v)} hitSlop={10} style={s.arrow}>
         <Icon name={open ? 'chevron-up' : 'chevron-down'} size={18} color={theme.text} />
       </Pressable>
     </View>
-    {error ? <View style={s.errorRow}><Icon name="alert-circle" size={14} color={red} /><Text style={[s.error, { color: red }]}>{error}</Text></View> : null}
+    {error ? <View style={s.errorRow}><Icon name="alert-circle" size={14} color={red} /><Text style={[s.error, { color: red }]}>{t(error)}</Text></View> : null}
     {open ? <FadeIn distance={-6} style={s.list}>
       {matches.map((plant) => <Pressable key={plant.id} accessibilityRole="button" onPress={() => choose(plant.name, plant.id)} style={({ pressed }) => [s.item, pressed && { backgroundColor: theme.surfaceAlt }]}>
         <Text style={s.itemName} numberOfLines={1}>{plant.name}</Text><Text style={s.itemCrop}>{t(plant.crop)}</Text>
         {plant.id === selectedId ? <Icon name="checkmark" size={18} color={theme.primary} /> : null}
       </Pressable>)}
       {q && !exact && !selected ? <Pressable accessibilityRole="button" onPress={() => choose(name.trim(), '')} style={({ pressed }) => [s.item, s.addItem, pressed && { backgroundColor: theme.surfaceAlt }]}>
-        <Icon name="add-circle" size={18} color={theme.primary} /><Text style={[s.itemName, { color: theme.primary }]} numberOfLines={1}>Add new “{name.trim()}”</Text>
+        <Icon name="add-circle" size={18} color={theme.primary} /><Text style={[s.itemName, { color: theme.primary }]} numberOfLines={1}>{t('Add new “{name}”', { name: name.trim() })}</Text>
       </Pressable> : null}
-      {!matches.length && !q ? <Text style={s.empty}>No plants yet. Type a name.</Text> : null}
+      {!matches.length && !q ? <Text style={s.empty}>{t('No plants yet. Type a name.')}</Text> : null}
     </FadeIn> : null}
   </View>;
 }

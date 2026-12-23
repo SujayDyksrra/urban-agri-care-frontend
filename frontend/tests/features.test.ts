@@ -7,7 +7,7 @@ import { setLangForTest } from '../src/i18n';
 const scan = (id: string, day: string, extra: Partial<Diagnosis> = {}): Diagnosis => ({ id, label: 'Tomato___Early_blight', crop: 'Tomato', condition: 'Early blight', status: 'Unhealthy', confidence: 0.9, createdAt: `${day}T08:00:00Z`, isMock: false, plantId: 'p1', ...extra });
 
 test('diagnose answer keeps the top guesses and the explanation facts', async () => {
-  const { adaptDiagnosis, toDiagnosis, adaptLive } = await import('../src/services/api/diagnose');
+  const { adaptDiagnosis, toDiagnosis } = await import('../src/services/api/diagnose');
   const r = adaptDiagnosis({ label: 'Tomato___Early_blight', confidence: 0.62, top_predictions: [{ label: 'Tomato___Early_blight', confidence: 0.62 }, { label: 'Tomato___Target_Spot', confidence: 0.3 }, { label: 'x', confidence: 7 }],
     explanation: { focus_area: 'top-left', focus_spread: 'focused', on_leaf_percent: 91, on_symptoms_percent: 70, symptom_colour: 'brown' } });
   assert.deepEqual(r.alternatives, [{ label: 'Tomato___Target_Spot', confidence: 0.3 }]);
@@ -15,10 +15,6 @@ test('diagnose answer keeps the top guesses and the explanation facts', async ()
   assert.equal(adaptDiagnosis({ label: 'Tomato___healthy', confidence: 0.9, explanation: { focus_area: 'nowhere' } }).explanation, undefined);
   const { diagnosis } = toDiagnosis(r, 's1', 'file:///a.jpg');
   assert.equal(diagnosis.alternatives?.[0].label, 'Tomato___Target_Spot');
-  assert.equal(adaptLive({ status: 'ok', label: 'Rice___Brown_Spot', confidence: 0.8, top_predictions: [] }).label, 'Rice___Brown_Spot');
-  assert.deepEqual(adaptLive({ status: 'retake', retake_tips: ['blurry', 'x', 'too_dark'] }).tips, ['blurry', 'too_dark']);
-  assert.equal(adaptLive({ status: 'not_sure', top_predictions: [{ label: 'a___b', confidence: 0.4 }, { label: 'a___c', confidence: 0.3 }] }).candidates.length, 2);
-  assert.throws(() => adaptLive({ status: 'weird' }));
 });
 
 test('a not-sure 422 carries the two guesses for the second opinion', async () => {
@@ -131,18 +127,3 @@ test('second opinion: honest wording and the user can save either guess as their
   assert.equal(runnerUp.crop, 'Potato');
 });
 
-test('live scan: never blank, names a disease only when steady, and never names a frame that needs the full check', async () => {
-  const { liveView, STEADY_FRAMES } = await import('../src/services/insight/live');
-  const base = { steady: 1, offFrames: 0, waitingMs: 0, cameraReady: true };
-  const okFrame = { status: 'ok' as const, label: 'Chilli___healthy', confidence: 0.9, candidates: [], message: '', tips: [] };
-  assert.ok(liveView({ ...base, result: null, cameraReady: false }).title);
-  assert.match(liveView({ ...base, result: null, waitingMs: 6000 }).body ?? '', /wake up/);
-  assert.equal(liveView({ ...base, result: okFrame }).showAnswer, false);
-  assert.equal(liveView({ ...base, result: okFrame, steady: STEADY_FRAMES }).showAnswer, true);
-  const check = { status: 'not_sure' as const, reason: 'needs_full_check', canSave: true, candidates: [], message: '', tips: [] };
-  const v = liveView({ ...base, result: check, steady: STEADY_FRAMES });
-  assert.equal(v.showAnswer, false); assert.equal(v.canSave, true);
-  const notLeaf = { status: 'not_leaf' as const, candidates: [], message: '', tips: [] };
-  assert.equal(liveView({ ...base, result: notLeaf, offFrames: 3 }).screenHint, true);
-  assert.match(liveView({ ...base, result: null, error: 'No connection to the AI server.' }).title, /No connection/);
-});

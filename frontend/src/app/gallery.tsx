@@ -55,7 +55,7 @@ export default function Gallery() {
     </ScrollView> : null}
     {photos.length ? <>
       <Text style={s.count}>{t(photos.length === 1 ? '{n} photo' : '{n} photos', { n: photos.length })}</Text>
-      <View style={s.grid} onLayout={(e) => setGridWidth(e.nativeEvent.layout.width)}>{tile > 0 && photos.map((photo, index) => <Pressable key={photo.uri} accessibilityRole="imagebutton" accessibilityLabel={`Photo, ${formatDateTime(photo.createdAt)}`} onPress={() => setOpenIndex(index)} style={({ pressed }) => [{ width: tile, height: tile }, pressed && { opacity: 0.8 }]}>
+      <View style={s.grid} onLayout={(e) => setGridWidth(e.nativeEvent.layout.width)}>{tile > 0 && photos.map((photo, index) => <Pressable key={photo.uri} accessibilityRole="imagebutton" accessibilityLabel={t('Photo {when}', { when: formatDateTime(photo.createdAt) })} onPress={() => setOpenIndex(index)} style={({ pressed }) => [{ width: tile, height: tile }, pressed && { opacity: 0.8 }]}>
         <PersistedPhoto uri={photo.uri} height={tile} cover square />
       </Pressable>)}</View>
     </> : <View style={s.empty}><Icon name="images-outline" size={30} color={theme.sage} /><Text style={s.emptyText}>{t('No photos yet. Photos from scans and plant journals show up here.')}</Text>{data.plants.length ? <Button label="My Plants" icon="leaf-outline" onPress={() => router.navigate('/plants')} outline small /> : null}</View>}
@@ -64,9 +64,9 @@ export default function Gallery() {
       <SafeAreaView style={s.viewer}>
         <StatusBar style="light" />
         <View style={s.viewerTop}>
-          <Pressable accessibilityRole="button" accessibilityLabel="Close photo" onPress={() => setOpenIndex(null)} hitSlop={10} style={s.viewerBtn}><Icon name="close" size={24} color="#fff" /></Pressable>
+          <Pressable accessibilityRole="button" accessibilityLabel={t('Close photo')} onPress={() => setOpenIndex(null)} hitSlop={10} style={s.viewerBtn}><Icon name="close" size={24} color="#fff" /></Pressable>
           <Text style={s.viewerCount}>{openIndex !== null ? `${openIndex + 1} / ${photos.length}` : ''}</Text>
-          <Pressable accessibilityRole="button" accessibilityLabel="Delete photo" onPress={() => open && setDeleting(open)} hitSlop={10} style={s.viewerBtn}><Icon name="trash-outline" size={22} color="#fff" /></Pressable>
+          <Pressable accessibilityRole="button" accessibilityLabel={t('Delete photo')} onPress={() => open && setDeleting(open)} hitSlop={10} style={s.viewerBtn}><Icon name="trash-outline" size={22} color="#fff" /></Pressable>
         </View>
         {openIndex !== null ? <FlatList
           data={photos} horizontal pagingEnabled showsHorizontalScrollIndicator={false} keyExtractor={(photo) => photo.uri}
@@ -76,9 +76,9 @@ export default function Gallery() {
           style={{ flex: 1 }}
         /> : null}
         {open ? <View style={s.caption}>
-          <Text style={s.captionTitle}>{plantName(open.plantId) ?? (scanOf(open) ? scanOf(open)!.crop : 'Photo')}</Text>
-          <Text style={s.captionText}>{formatDateTime(open.createdAt)}{scanOf(open) ? `  ·  Scan: ${displayCondition(scanOf(open)!.condition)}` : ''}</Text>
-          {scanOf(open) ? <Pressable accessibilityRole="link" onPress={() => { const id = open.diagnosisId!; setOpenIndex(null); setTimeout(() => router.push({ pathname: '/result', params: { id, view: '1' } }), 350); }} hitSlop={8}><Text style={s.captionLink}>See scan result</Text></Pressable> : null}
+          <Text style={s.captionTitle}>{plantName(open.plantId) ?? (scanOf(open) ? t(scanOf(open)!.crop) : t('Photo'))}</Text>
+          <Text style={s.captionText}>{formatDateTime(open.createdAt)}{scanOf(open) ? `  ·  ${t('Scan: {condition}', { condition: t(displayCondition(scanOf(open)!.condition)) })}` : ''}</Text>
+          {scanOf(open) ? <Pressable accessibilityRole="link" onPress={() => { const id = open.diagnosisId!; setOpenIndex(null); setTimeout(() => router.push({ pathname: '/result', params: { id, view: '1' } }), 350); }} hitSlop={8}><Text style={s.captionLink}>{t('See scan result')}</Text></Pressable> : null}
         </View> : null}
         <Dialog visible={!!deleting} onClose={() => setDeleting(null)} icon="trash-outline" color={theme.danger} title="Delete this photo?"
           message={deleting?.diagnosisId ? 'It is removed everywhere in the app. The scan result stays in History, without the photo.' : 'It is removed everywhere in the app, including the plant journal.'}

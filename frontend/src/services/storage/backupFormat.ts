@@ -1,5 +1,6 @@
 import type { LocalData } from '../../types/models';
 import { parseLocalData } from './parse';
+import { t } from '../../i18n';
 
 /** File name for a backup made at `date`, e.g. urban-agri-care-backup-2026-12-13-021530.json. */
 export const backupName = (date = new Date()) => {
@@ -23,6 +24,6 @@ export function parseBackup(text: string): { data: LocalData; exportedAt?: strin
 
 /** "3 plants · 5 scans · 2 plans" for a backup list. */
 export const backupSummary = (data: LocalData) => {
-  const n = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`;
+  const n = (count: number, word: string) => t(count === 1 ? `{n} ${word}` : `{n} ${word}s`, { n: count });
   return `${n(data.plants.length, 'plant')} · ${n(data.diagnoses.length, 'scan')} · ${n(data.plans.length, 'plan')}`;
 };

@@ -1,4 +1,4 @@
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import { dateLocale } from '../i18n';
 import { router } from 'expo-router';
 import type { Candidate } from '../types/models';
@@ -10,30 +10,7 @@ import { isHealthyLabel } from '../data/labels';
 import { formatWhen } from '../utils/dates';
 import type { Recovery } from '../services/insight/health';
 import { L } from '../services/insight/text';
-import type { RetakeTip } from '../services/api/client';
-
-const tipText: Record<RetakeTip, [string, string]> = {
-  too_dark: ['The photo is too dark. Move into daylight or turn on a light (no flash).', 'Gambar terlalu gelap. Pergi ke cahaya siang atau hidupkan lampu (tanpa denyar).'],
-  too_bright: ['The photo is too bright. Step out of direct sun or shade the leaf.', 'Gambar terlalu terang. Elakkan cahaya matahari terus atau teduhkan daun.'],
-  blurry: ['The photo is blurry. Hold the phone still and tap the leaf to focus.', 'Gambar kabur. Pegang telefon dengan stabil dan ketik daun untuk fokus.'],
-  leaf_too_small: ['The leaf is too small. Move closer so one leaf fills most of the frame.', 'Daun terlalu kecil. Dekatkan kamera supaya satu daun memenuhi kebanyakan bingkai.'],
-  one_leaf_plain_background: ['Photograph one leaf on a plain background, like a sheet of paper or your hand.', 'Ambil gambar satu daun dengan latar belakang kosong, seperti sehelai kertas atau tapak tangan.'],
-  show_whole_leaf: ['Show the whole leaf, with its edge and tip, so the plant type is clear.', 'Tunjukkan seluruh daun, termasuk tepi dan hujungnya, supaya jenis pokok jelas.'],
-  closest_spots: ['Photograph the side of the leaf with the clearest spots, close up.', 'Ambil gambar bahagian daun yang paling jelas bintiknya, dari dekat.'],
-};
-
-/** One retake tip in the app language. */
-export const retakeTipText = (tip: RetakeTip) => L(...tipText[tip]);
-
-/** "How to retake": the backend asked for a new photo instead of guessing; these say what to change. */
-export function RetakeCard({ tips }: { tips: RetakeTip[] }) {
-  if (!tips.length) return null;
-  return <View style={s.card}>
-    <View style={s.head}><View style={[s.headIcon, { backgroundColor: theme.primary }]}><Icon name="camera-reverse-outline" size={17} color="#fff" /></View><Text style={s.title}>{L('How to take a better photo', 'Cara ambil gambar yang lebih baik')}</Text></View>
-    {tips.map((tip, i) => <View key={tip} style={s.reason}><Text style={[s.num]}>{i + 1}</Text><Text style={s.text}>{L(...tipText[tip])}</Text></View>)}
-    <Text style={s.note}>{L('We would rather ask again than give you a wrong answer.', 'Kami lebih suka minta gambar semula daripada memberi jawapan yang salah.')}</Text>
-  </View>;
-}
+import { guideImage } from '../data/guideImages';
 
 /** "Why the AI thinks so": the plain-language reasons for a scan. */
 export function ExplainCard({ reasons, colour }: { reasons: string[]; colour: string }) {
@@ -50,21 +27,22 @@ export function SecondOpinionCard({ guesses, onPick, onRetake, saved, fromGaller
   // A saved result already shows the best guess, so only the runner-up can replace it. Unsaved: either guess can be chosen.
   const canPick = (i: number) => !!onPick && (!saved || i > 0);
   return <View style={[s.card, { borderColor: statusColors('Uncertain').main, borderWidth: 1.5 }]}>
-    <View style={s.head}><View style={[s.headIcon, { backgroundColor: statusColors('Uncertain').main }]}><Icon name="git-compare-outline" size={17} color="#fff" /></View><Text style={s.title}>{L('Second opinion', 'Pendapat kedua')}</Text></View>
+    <View style={s.head}><View style={[s.headIcon, { backgroundColor: statusColors('Uncertain').main }]}><Icon name="git-compare-outline" size={17} color="#fff" /></View><Text style={s.title}>{L('The two closest matches', 'Dua padanan paling hampir')}</Text></View>
     <Text style={s.text}>{secondOpinionIntro(guesses, saved)}</Text>
     <View style={s.pair}>{guesses.map((g, i) => {
       const tone = statusColors(isHealthyLabel(g.label) ? 'Healthy' : 'Unhealthy');
       const pickable = canPick(i);
       return <Pressable key={g.label} disabled={!pickable} accessibilityRole={pickable ? 'button' : undefined} onPress={() => onPick?.(g.label, i as 0 | 1)} style={[s.guess, { backgroundColor: tone.soft }, pickable && !saved && { borderWidth: 1.5, borderColor: tone.main }]}>
-        <Text style={s.rank}>{i === 0 ? L('Best guess', 'Tekaan terbaik') : L('Runner-up', 'Tempat kedua')}</Text>
+        <Text style={s.rank}>{i === 0 ? L('Closest match', 'Paling hampir') : L('Also possible', 'Mungkin juga')}</Text>
+        {guideImage(g.label) ? <Image source={guideImage(g.label)} style={s.guessPhoto} accessibilityLabel={L(`Example of ${conditionName(g.label)}`, `Contoh ${conditionName(g.label)}`)} /> : null}
         <Text style={s.guessName} numberOfLines={3}>{conditionName(g.label)}</Text>
         <View style={s.bar}><View style={[s.barFill, { width: `${Math.round(g.confidence * 100)}%`, backgroundColor: tone.main }]} /></View>
         <Text style={[s.pct, { color: tone.main }]}>{Math.round(g.confidence * 100)}%</Text>
-        {pickable ? <Text style={s.pick}>{saved ? L('Use this instead', 'Guna yang ini') : L('This is it, save it', 'Ini dia, simpan')}</Text> : null}
+        {pickable ? <Text style={s.pick}>{saved ? L('It is this one', 'Yang ini betul') : L('This is it, save it', 'Ini dia, simpan')}</Text> : null}
       </Pressable>;
     })}</View>
     {fromGallery ? null : <View style={s.tip}><Icon name="camera-outline" size={18} color={theme.primary} /><View style={{ flex: 1 }}><Text style={s.tipTitle}>{L('Photo to take next', 'Gambar seterusnya')}</Text><Text style={s.text}>{nextPhotoTip(guesses[0].label, guesses[1].label)}</Text></View></View>}
-    <Pressable accessibilityRole="button" onPress={onRetake} style={s.retake}><Icon name={fromGallery ? 'images-outline' : 'scan-outline'} size={16} color="#fff" /><Text style={s.retakeText}>{fromGallery ? L('Choose another photo', 'Pilih gambar lain') : L('Retake photo', 'Ambil gambar semula')}</Text></Pressable>
+    <Pressable accessibilityRole="button" onPress={onRetake} style={s.retake}><Icon name={fromGallery ? 'images-outline' : 'scan-outline'} size={16} color="#fff" /><Text style={s.retakeText}>{fromGallery ? L('Choose another photo', 'Pilih gambar lain') : L('Try another photo', 'Cuba gambar lain')}</Text></Pressable>
   </View>;
 }
 
@@ -104,6 +82,7 @@ const s = themed(() => StyleSheet.create({
   pair: { flexDirection: 'row', gap: 10, marginVertical: 12 },
   guess: { flex: 1, borderRadius: 14, padding: 10, gap: 4 },
   rank: { fontFamily: font.semibold, fontSize: type.caption, color: theme.muted },
+  guessPhoto: { width: '100%', height: 84, borderRadius: 10, marginTop: 2 },
   guessName: { fontFamily: font.bold, fontSize: type.small, color: theme.text, minHeight: 36 },
   bar: { height: 6, borderRadius: 3, backgroundColor: theme.surface, overflow: 'hidden' },
   barFill: { height: 6, borderRadius: 3 },

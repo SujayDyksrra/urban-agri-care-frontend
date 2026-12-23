@@ -58,9 +58,9 @@
 
 //     <SectionTitle title="Today" action={todayTasks.length ? 'Schedule' : undefined} onAction={() => router.push('/schedule')} />
 //     {todayTasks.length ? todayTasks.slice(0, 4).map((task, index) => <FadeIn key={`${task.planId}-${task.id}`} delay={160 + index * 60}><PressScale accessibilityRole="button" scaleTo={0.98} onPress={() => router.push({ pathname: '/care-plan', params: { id: task.planId } })} style={s.task}>
-//       <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: !!task.done }} accessibilityLabel={task.task} hitSlop={8} onPress={() => void toggleSlot(task.planId, task.id)}><PopIn key={task.done ? 'on' : 'off'}><View style={[s.check, task.done && s.checkOn]}>{task.done ? <Icon name="checkmark" size={14} color="#fff" /> : null}</View></PopIn></Pressable>
+//       <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: !!task.done }} accessibilityLabel={careText(task.task)} hitSlop={8} onPress={() => void toggleSlot(task.planId, task.id)}><PopIn key={task.done ? 'on' : 'off'}><View style={[s.check, task.done && s.checkOn]}>{task.done ? <Icon name="checkmark" size={14} color="#fff" /> : null}</View></PopIn></Pressable>
 //       <Text style={s.taskTime}>{formatTime(task.time)}</Text>
-//       <View style={{ flex: 1 }}><Text style={[s.taskText, task.done && s.done]} numberOfLines={1}>{task.task}</Text><Text style={s.taskPlant}>{task.plant}</Text></View>
+//       <View style={{ flex: 1 }}><Text style={[s.taskText, task.done && s.done]} numberOfLines={1}>{careText(task.task)}</Text><Text style={s.taskPlant}>{task.plant}</Text></View>
 //       <Icon name="chevron-forward" size={16} color={theme.muted} />
 //     </PressScale></FadeIn>) : <View style={s.empty}><Icon name="sunny-outline" size={24} color={theme.sage} /><Text style={s.emptyText}>Nothing to do today.</Text></View>}
 //   </Page>;
@@ -113,6 +113,7 @@ import { font, isDark, shadow, theme, type, statusColors, themed } from '../them
 import { effective } from '../services/feedback/corrections';
 import { useThemeVersion } from '../useThemeVersion';
 import { dateLocale, t } from '../i18n';
+import { careText } from '../services/care/careText';
 
 const todayIso = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 /** Feature shortcuts under the main scan action (LeafAid-style flow: one big action, then easy entry points). */
@@ -213,9 +214,9 @@ export default function Home() {
     <SectionTitle title={todayTasks.length ? `${t('Today')} · ${doneToday}/${todayTasks.length}` : 'Today'} action={todayTasks.length ? 'Schedule' : undefined} onAction={() => router.push('/schedule')} />
     {todayTasks.length ? <View style={s.progressRow}><Progress value={doneToday / todayTasks.length} /></View> : null}
     {todayTasks.length ? <View style={s.taskCard}>{shownTasks.map((task, index) => <FadeIn key={`${task.planId}-${task.id}`} delay={160 + index * 60}><PressScale accessibilityRole="button" scaleTo={0.98} onPress={() => router.push({ pathname: '/care-plan', params: { id: task.planId } })} style={[s.task, index > 0 && s.taskDivider]}>
-      <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: !!task.done }} accessibilityLabel={task.task} hitSlop={8} onPress={() => void toggleSlot(task.planId, task.id)}><PopIn key={task.done ? 'on' : 'off'}><View style={[s.check, task.done && s.checkOn]}>{task.done ? <Icon name="checkmark" size={14} color="#fff" /> : null}</View></PopIn></Pressable>
+      <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: !!task.done }} accessibilityLabel={careText(task.task)} hitSlop={8} onPress={() => void toggleSlot(task.planId, task.id)}><PopIn key={task.done ? 'on' : 'off'}><View style={[s.check, task.done && s.checkOn]}>{task.done ? <Icon name="checkmark" size={14} color="#fff" /> : null}</View></PopIn></Pressable>
       <Text style={s.taskTime}>{formatTime(task.time)}</Text>
-      <View style={{ flex: 1 }}><Text key={`t${themeKey}`} style={[s.taskText, task.done && s.done]} numberOfLines={1}>{task.task}</Text><Text style={[s.taskPlant, skipForRain(task, forecast) && !task.done && { color: theme.primary }]}>{skipForRain(task, forecast) && !task.done ? `${task.plant} · ${t('Rain forecast today: you can skip this')}` : task.plant}</Text></View>
+      <View style={{ flex: 1 }}><Text key={`t${themeKey}`} style={[s.taskText, task.done && s.done]} numberOfLines={1}>{careText(task.task)}</Text><Text style={[s.taskPlant, skipForRain(task, forecast) && !task.done && { color: theme.primary }]}>{skipForRain(task, forecast) && !task.done ? `${task.plant} · ${t('Rain forecast today: you can skip this')}` : task.plant}</Text></View>
       {skipForRain(task, forecast) && !task.done ? <Icon name="rainy-outline" size={15} color={theme.primary} /> : null}
       {isKeySlot(task) ? <Icon name="star" size={14} color={FLAME} /> : null}
     </PressScale></FadeIn>)}
@@ -228,7 +229,7 @@ export default function Home() {
     {data.plants.length > 3 ? <View style={s.search}>
       <Icon name="search-outline" size={18} color={theme.muted} />
       <TextInput style={s.searchInput} placeholder={t('Search your plants')} placeholderTextColor={theme.muted} value={query} onChangeText={setQuery} />
-      {query ? <Pressable accessibilityLabel="Clear search" onPress={() => setQuery('')} hitSlop={8}><Icon name="close-circle" size={18} color={theme.muted} /></Pressable> : null}
+      {query ? <Pressable accessibilityLabel={t('Clear search')} onPress={() => setQuery('')} hitSlop={8}><Icon name="close-circle" size={18} color={theme.muted} /></Pressable> : null}
     </View> : null}
     {plants.length ? <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.plantList}>
       {plants.map((plant, index) => {

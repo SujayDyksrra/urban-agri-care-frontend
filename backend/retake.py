@@ -23,6 +23,30 @@ TIP_TEXT = {
 }
 
 
+# Fine detail in the sharpest parts of the photo. Sharp field photos measure 3 or more; with a 6-pixel blur about 90% fall below.
+BLUR_BELOW = 1.5
+# Share of the photo that is leaf.
+SMALL_LEAF_BELOW = 0.1
+
+
+def sharpness(image_bytes):
+    """Fine detail in the six sharpest of 36 tiles, so a softly blurred background does not count against a sharp leaf."""
+    with Image.open(io.BytesIO(image_bytes)) as image:
+        grey = ImageOps.exif_transpose(image).convert("L")
+    grey.thumbnail((512, 512))
+    a = np.asarray(grey, dtype=np.float32)
+    detail = np.abs(a - np.asarray(grey.filter(ImageFilter.GaussianBlur(1.2)), dtype=np.float32))
+    h, w = max(1, a.shape[0] // 6), max(1, a.shape[1] // 6)
+    tiles = sorted(float(detail[y:y + h, x:x + w].mean())
+                   for y in range(0, a.shape[0] - h + 1, h) for x in range(0, a.shape[1] - w + 1, w))
+    return float(np.mean(tiles[-6:]))
+
+
+def photo_problem(image_bytes):
+    """The one fault worth another camera photo (a FIXABLE code), or None when the photo is good enough."""
+    return next((tip for tip in photo_tips(image_bytes) if tip in FIXABLE), None)
+
+
 def photo_tips(image_bytes):
     """Tips about the photo itself: too dark, too bright, blurry or the leaf too small."""
     tips = []
@@ -31,20 +55,34 @@ def photo_tips(image_bytes):
             photo = ImageOps.exif_transpose(image).convert("L")
         photo.thumbnail((256, 256))
         grey = np.asarray(photo, dtype=np.float32)
-        mean = float(grey.mean())
-        if mean < 60:
-            tips.append("too_dark")
-        elif mean > 215 or float((grey > 250).mean()) > 0.25:
-            tips.append("too_bright")
-        edges = np.asarray(photo.filter(ImageFilter.FIND_EDGES), dtype=np.float32)
-        if float(edges.var()) < 60:
-            tips.append("blurry")
         masks = severity.leaf_masks(image_bytes)
-        if masks is None or float(masks["leaf"].mean()) < 0.2:
+        # Judge the light on the leaf itself when one is found: a leaf on white paper or black cloth is a good photo.
+        light = float(grey.mean())
+        burnt = float((grey > 250).mean())
+        if masks is not None:
+            leaf = masks["value"][masks["leaf"]]
+            light, burnt = float(leaf.mean()) * 215, float((leaf > 0.995).mean())
+        if light < 60:
+            tips.append("too_dark")
+        elif light > 208 or burnt > 0.25:
+            tips.append("too_bright")
+        if sharpness(image_bytes) < BLUR_BELOW:
+            tips.append("blurry")
+        if masks is None or float(masks["leaf"].mean()) < SMALL_LEAF_BELOW:
             tips.append("leaf_too_small")
     except Exception:  # Tips are a help only; never fail the answer.
         return []
     return tips
+
+
+# Faults that are worth another camera photo, because a person can fix them. Anything else gets an answer.
+FIXABLE = ("too_dark", "too_bright", "blurry", "leaf_too_small")
+PROBLEM_TEXT = {
+    "too_dark": "This photo is too dark to read the leaf.",
+    "too_bright": "This photo is too bright to read the leaf.",
+    "blurry": "This photo is blurry.",
+    "leaf_too_small": "The leaf is too small in this photo.",
+}
 
 
 def retake_tips(image_bytes, reason="low_confidence"):

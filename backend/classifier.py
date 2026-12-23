@@ -288,24 +288,74 @@ def warm_up():
         state["gate_model"](dummy)
 
 
-def _preprocess(image_bytes):
+def _open(image_bytes):
+    """The photo, upright and in RGB."""
     try:
         with Image.open(io.BytesIO(image_bytes)) as image:
             image = ImageOps.exif_transpose(image)  # Respect phone rotation.
             if LEAF_CROP:
                 image = crop_to_leaf(image)
-            rgb = image.convert("RGB").resize(INPUT_SIZE, Image.BILINEAR)
+            return image.convert("RGB")
     except (UnidentifiedImageError, OSError) as error:
         raise LowQualityImageError(
             "The uploaded file is not a readable image."
         ) from error
 
+
+def _preprocess(image_bytes):
+    return _pixels(_open(image_bytes))
+
+
+def _pixels(image):
+    """One photo as the models' input batch."""
+    rgb = image.resize(INPUT_SIZE, Image.BILINEAR)
     pixels = np.asarray(rgb, dtype=np.float32)
     if PREPROCESSING == "mobilenet_v2":
         pixels = pixels / 127.5 - 1.0
     elif PREPROCESSING == "unit":
         pixels = pixels / 255.0
     return pixels[np.newaxis, ...].astype(np.float32)
+
+
+def run_views(image):
+    """The disease model on three views of one photo (as is, mirrored, centre 76%): (probabilities, features), one row each."""
+    model = _load_models()["disease_model"]
+    w, h = image.size
+    dx, dy = int(w * 0.12), int(h * 0.12)
+    views = (image, ImageOps.mirror(image), image.crop((dx, dy, w - dx, h - dy)))
+    probs, features = zip(*(model.run(_pixels(view)) for view in views))
+    return np.array(probs), None if features[0] is None else np.array(features)
+
+
+def looks_like(image_bytes):
+    """The gate model's opinion, without raising: "supported_leaf", "other_plant_leaf", "not_leaf", or None if it is off."""
+    state = _load_models()
+    if not USE_LEAF_CHECKS or state["gate_model"] is None:
+        return None
+    probs = state["gate_model"](_preprocess(image_bytes))
+    kind = state["gate_names"][int(np.argmax(probs))]
+    limit = float(state["decision"]["gate"]["threshold_not_supported"])
+    return kind if kind == "supported_leaf" or 1.0 - float(probs[state["gate_names"].index("supported_leaf")]) >= limit else "supported_leaf"
+
+
+def predict_known_crop(image_bytes, crops):
+    """Classify a leaf whose plant is known: only the diseases of ``crops`` compete, and it always answers.
+
+    ``crops`` are crop names as in the treatments.json labels ("Tomato", "Pepper,_bell"). Same result shape as
+    :func:`predict_leaf`. The photo checks (is it a leaf, is it too dark) are the API's job.
+    """
+    import field_head
+
+    probs, features = run_views(_open(image_bytes))
+    labels = [MODEL_TO_TREATMENT_LABEL[name] for name in _load_models()["disease_names"]]
+    ranked = field_head.rank(probs, features, labels, list(crops))
+    top = [{"label": label, "confidence": confidence} for label, confidence in ranked[:TOP_K]]
+    return {
+        "label": top[0]["label"],
+        "confidence": top[0]["confidence"],
+        "model_version": MODEL_VERSION,
+        "details": {"method": "known-crop", "crops": list(crops), "top_predictions": top},
+    }
 
 
 def _crop_of(label):

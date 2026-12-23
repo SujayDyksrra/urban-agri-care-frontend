@@ -19,7 +19,7 @@ export function useToggleSlot() {
     const today = isoToday();
     const slots = plan.schedule.slots;
     const nextSlots = slots.map((slot) => slot.id === slotId ? { ...slot, done: !slot.done, doneAt: slot.done ? undefined : new Date().toISOString() } : slot);
-    const plantName = data.plants.find((item) => item.id === plan.plantId)?.name ?? 'Your plant';
+    const plantName = data.plants.find((item) => item.id === plan.plantId)?.name ?? t('Your plant');
     const ids = plan.schedule.remind ? await syncSlotReminders(plantName, nextSlots, true, plan.schedule.notificationIds).catch(() => plan.schedule?.notificationIds) : plan.schedule.notificationIds;
     await update((old) => ({ ...old, plans: old.plans.map((item) => item.id === planId && item.schedule ? { ...item, schedule: { ...item.schedule, slots: nextSlots, notificationIds: ids } } : item) }));
     const allDone = nextSlots.every((slot) => slot.done);

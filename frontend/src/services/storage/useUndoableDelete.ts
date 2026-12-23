@@ -1,3 +1,4 @@
+import { t } from '../../i18n';
 import { useCallback } from 'react';
 import { useToast } from '../../components/Motion';
 import type { LocalData } from '../../types/models';
@@ -47,7 +48,7 @@ export function useDeleteScan() {
   const undoableDelete = useUndoableDelete();
   return useCallback(async (diagnosisId: string, photoUri?: string) => {
     const plans = data.plans.filter((plan) => plan.diagnosisId === diagnosisId);
-    const plantName = (plantId: string) => data.plants.find((plant) => plant.id === plantId)?.name ?? 'Your plant';
+    const plantName = (plantId: string) => data.plants.find((plant) => plant.id === plantId)?.name ?? t('Your plant');
     await Promise.all(plans.map(async (plan) => {
       await cancelCheckIn(plan.reminderId).catch(() => undefined);
       if (plan.schedule?.notificationIds?.length) await syncSlotReminders(plantName(plan.plantId), [], false, plan.schedule.notificationIds).catch(() => []);

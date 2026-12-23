@@ -37,7 +37,7 @@ function TableRows({ table }: { table: GuidanceTable }) {
  * steps, so it reads like a checklist. Falls back to plain text when the guidance has no structure.
  */
 export default function GuidanceMarkdown({ markdown }: { markdown: string }) {
-  if (!markdown.trim()) return <Text style={styles.body}>No guidance text was returned.</Text>;
+  if (!markdown.trim()) return <Text style={styles.body}>{t('No guidance text was returned.')}</Text>;
   const { title, intro, sections } = parseGuidance(markdown);
   if (!sections.length && !title) return <PlainMarkdown markdown={markdown} />;
   return <View style={styles.wrap}>
@@ -50,7 +50,7 @@ export default function GuidanceMarkdown({ markdown }: { markdown: string }) {
       return <View key={`${section.title}-${index}`} style={styles.card}>
       <View style={styles.head}>
         <View style={styles.headIcon}><Icon name={sectionIcon(section.title) as IconName} size={17} color="#fff" /></View>
-        <Text style={styles.headTitle} numberOfLines={3}>{section.title}</Text>
+        <Text style={styles.headTitle} numberOfLines={3}>{t(section.title)}</Text>
         {stepCount ? <Text style={styles.count}>{t(stepCount === 1 ? '{n} step' : '{n} steps', { n: stepCount })}</Text> : null}
       </View>
       {section.steps.map((step, i) => step.sub

@@ -11,9 +11,10 @@ Built with **Expo SDK 58**, **React Native**, **TypeScript** and **Expo Router**
 
 ## Features
 
-- **Leaf scan** — pick a photo from the camera or gallery and upload it to the backend for diagnosis (crop + condition, with a confidence score). Results are shown as Healthy, Unhealthy or Uncertain (confidence below 60%).
+- **Leaf scan** — take a photo with live tips or pick one from the gallery, say which plant it is (or "Not sure"), and get a diagnosis with a confidence score. Results are shown as Healthy, Unhealthy or Uncertain (confidence below 60%).
+- **What plant is this?** — point the camera at any leaf, flower or fruit and Pl@ntNet names the plant. It names plants only and never diagnoses.
 - **Treatment guidance** — *Quick* guidance comes from the treatment knowledge base; *Advanced* guidance asks the backend for a detailed, AI-generated explanation.
-- **Result correction** — "Not right?" lets the user pick the real condition. Corrected photos can optionally be shared (after agreeing to the Terms) to help retrain the model.
+- **Result correction** — "Not right?" lets the user pick the real condition.
 - **Care Plan** — save guidance under a named plant, tick off treatment tasks and set a check-in reminder.
 - **Routine planner & Schedule** — fit care tasks around the user's daily routine for the next 7 days and view them on a monthly calendar, with a care streak.
 - **Plant Journal** — photos, notes and observations per plant, a first-vs-latest comparison and a before/after slider.

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import PersistedPhoto from '../components/PersistedPhoto';
 import { dateLocale, t } from '../i18n';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
@@ -18,6 +19,8 @@ import { font, shadow, theme, type, lineHeight, themed } from '../theme';
 import { formatDate } from '../utils/dates';
 import { effective } from '../services/feedback/corrections';
 import { useThemeVersion } from '../useThemeVersion';
+import { careMarkdown, careText } from '../services/care/careText';
+import { newestPhoto } from '../services/plants/newestPhoto';
 
 const uid = (prefix: string) => `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 export default function CarePlanScreen() {
@@ -54,12 +57,15 @@ export default function CarePlanScreen() {
     if (!plan?.schedule) return;
     const on = !plan.schedule.remind;
     try {
-      const ids = await syncSlotReminders(plant?.name ?? 'Your plant', plan.schedule.slots, on, plan.schedule.notificationIds);
+      const ids = await syncSlotReminders(plant?.name ?? t('Your plant'), plan.schedule.slots, on, plan.schedule.notificationIds);
       await update((old) => ({ ...old, plans: old.plans.map((item) => item.id === plan.id && item.schedule ? { ...item, schedule: { ...item.schedule, remind: on, notificationIds: ids } } : item) }));
-      if (on) void confirmReminders(plant?.name ?? 'Your plant', ids.length);
+      if (on) void confirmReminders(plant?.name ?? t('Your plant'), ids.length);
       toast(on ? (ids.length ? 'Reminders on' : 'Reminders on · no upcoming steps') : 'Reminders off', on ? 'notifications' : 'notifications-off');
     } catch (cause) { setMessage(String(cause instanceof Error ? cause.message : cause)); }
   };
+  // The leaf this plan is for: the photo it was made from, or the plant's newest photo when that one is gone.
+  const planScan = data.diagnoses.find((item) => item.id === plan?.diagnosisId);
+  const photoUri = planScan?.photoUri ?? (plan ? newestPhoto(data, plan.plantId) : undefined);
   const today = new Date(); const todayIso = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
   const slots = plan?.schedule?.slots ?? [];
   const todaySlots = slots.filter((slot) => slot.date === todayIso);
@@ -78,13 +84,13 @@ export default function CarePlanScreen() {
     {storeError ? <Banner tone="error" text={storeError} /> : null}<Notice message={message} onClear={() => setMessage('')} />
     {!plan && id ? <><Banner tone="error" text="This care plan was deleted." /><Button label="Home" icon="home-outline" onPress={goHome} /></> : !plan ? <>
       <PlantPicker plants={data.plants} name={name} selectedId={plantId} error={fieldError} onChange={(value, id) => { setName(value); setPlantId(id); setFieldError(''); }} />
-      {guidance ? <Card><GuidanceMarkdown markdown={guidance.markdown} /></Card> : <Banner tone="error" text="No selected guidance. Return to Result." />}
+      {guidance ? <Card><GuidanceMarkdown markdown={careMarkdown(guidance.markdown)} /></Card> : <Banner tone="error" text="No selected guidance. Return to Result." />}
       <Button label="Create Plan" icon="add-circle-outline" onPress={() => void savePlan()} />
     </> : <>
       <View style={s.header}>
-        <LeafArt size={60} />
+        {photoUri ? <Pressable accessibilityRole="imagebutton" accessibilityLabel={t('Open the diagnosis')} onPress={() => { if (planScan) router.push({ pathname: '/result', params: { id: planScan.id, view: '1' } }); }} style={s.photo}><PersistedPhoto uri={photoUri} height={64} cover /></Pressable> : <LeafArt size={60} />}
         <View style={{ flex: 1 }}>
-          <Text style={ui.serifMedium} numberOfLines={1}>{plant?.name ?? 'Unknown plant'}</Text>
+          <Text style={ui.serifMedium} numberOfLines={1}>{plant?.name ?? t('Unknown plant')}</Text>
           <Text style={s.small}>{plant?.crop ? t(plant.crop) : ''} · {formatDate(plan.createdAt)}</Text>
         </View>
       </View>
@@ -92,13 +98,13 @@ export default function CarePlanScreen() {
       {total ? <View style={s.progressHead}><View style={{ flex: 1 }}><Progress value={total ? doneCount / total : 0} /></View><Text style={s.progressCount}>{doneCount}/{total}</Text></View> : null}
 
       <Card tone="soft">
-        {days.length ? <View style={{ marginBottom: 8 }}><StreakRow days={days} streak={streak} right={<Pressable accessibilityRole="switch" accessibilityLabel="Reminders" accessibilityState={{ checked: !!plan.schedule?.remind }} onPress={() => void toggleRemind()} hitSlop={8} style={[s.bell, plan.schedule?.remind && s.bellOn]}><Icon name={plan.schedule?.remind ? 'notifications' : 'notifications-off-outline'} size={16} color={plan.schedule?.remind ? '#fff' : theme.muted} /></Pressable>} /></View> : null}
+        {days.length ? <View style={{ marginBottom: 8 }}><StreakRow days={days} streak={streak} right={<Pressable accessibilityRole="switch" accessibilityLabel={t('Reminders')} accessibilityState={{ checked: !!plan.schedule?.remind }} onPress={() => void toggleRemind()} hitSlop={8} style={[s.bell, plan.schedule?.remind && s.bellOn]}><Icon name={plan.schedule?.remind ? 'notifications' : 'notifications-off-outline'} size={16} color={plan.schedule?.remind ? '#fff' : theme.muted} /></Pressable>} /></View> : null}
         <ReminderStatus ids={plan.schedule?.notificationIds} on={!!plan.schedule?.remind} />
         {upcoming.map((slot) => { const canTick = slot.date === todayIso; return <Pressable key={slot.id} disabled={!canTick} accessibilityRole={canTick ? 'checkbox' : undefined} accessibilityState={canTick ? { checked: !!slot.done } : undefined} onPress={() => void toggleSlot(slot.id)} style={s.upRow}>
           {canTick ? <PopIn key={slot.done ? 'on' : 'off'}><View style={[s.check, slot.done && s.checkOn]}>{slot.done ? <Icon name="checkmark" size={16} color="#fff" /> : null}</View></PopIn> : null}
           <Text style={s.upTime}>{canTick ? formatTime(slot.time) : `${new Date(`${slot.date}T00:00:00`).toLocaleDateString(dateLocale(), { weekday: 'short' })} ${formatTime(slot.time)}`}</Text>
           {/* Same layout as Home (Text inside a flex View) and redrawn when ticked: on Android the strikethrough was sometimes not drawn here. */}
-          <View style={{ flex: 1 }}><Text key={`t${themeKey}-${slot.done ? 1 : 0}`} style={[s.upTask, slot.done && s.taskDone]} numberOfLines={2}>{slot.task}</Text></View>
+          <View style={{ flex: 1 }}><Text key={`t${themeKey}-${slot.done ? 1 : 0}`} style={[s.upTask, slot.done && s.taskDone]} numberOfLines={2}>{careText(slot.task)}</Text></View>
           {isKeySlot(slot) ? <Icon name="star" size={14} color={FLAME} /> : null}
         </Pressable>; })}
         <Button small outline={!!plan.schedule} label={plan.schedule ? 'Edit' : 'Plan schedule'} icon={plan.schedule ? 'create-outline' : 'time-outline'} onPress={() => router.push({ pathname: '/routine', params: { planId: plan.id, ...(plan.schedule ? { edit: '1' } : {}) } })} />
@@ -107,9 +113,9 @@ export default function CarePlanScreen() {
 
 
       <Pressable accessibilityRole="button" onPress={() => setShowGuide((v) => !v)} style={s.guideToggle}><Text style={ui.serifMedium}>{t('Saved guidance')}</Text><Icon name={showGuide ? 'chevron-up' : 'chevron-down'} size={20} color={theme.muted} /></Pressable>
-      {showGuide ? <Card><GuidanceMarkdown markdown={plan.markdown} /></Card> : null}
+      {showGuide ? <Card><GuidanceMarkdown markdown={careMarkdown(plan.markdown)} /></Card> : null}
     </>}
-    {plan ? <Dialog visible={celebrate} onClose={() => setCelebrate(false)} icon="trophy" title="Plan complete" message={`All ${total} steps done for ${plant?.name ?? 'this plant'}.`} actions={[
+    {plan ? <Dialog visible={celebrate} onClose={() => setCelebrate(false)} icon="trophy" title="Plan complete" message={t('All {n} steps done for {plant}.', { n: total, plant: plant?.name ?? t('this plant') })} actions={[
       { label: 'Share Progress', onPress: () => { setCelebrate(false); router.push({ pathname: '/share', params: { plantId: plan.plantId } }); } },
       { label: 'Close', kind: 'plain', onPress: () => setCelebrate(false) },
     ]} /> : null}
@@ -118,6 +124,7 @@ export default function CarePlanScreen() {
 const s = themed(() => StyleSheet.create({
   bell: { width: 30, height: 30, borderRadius: 15, backgroundColor: theme.surface, alignItems: 'center', justifyContent: 'center' },
   bellOn: { backgroundColor: theme.primary },
+  photo: { width: 64, height: 64, borderRadius: 18, overflow: 'hidden', backgroundColor: theme.surfaceAlt },
   header: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 12 },
   small: { color: theme.muted, fontFamily: font.regular, fontSize: type.small, lineHeight: lineHeight(type.small) },
   progressHead: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 4 },

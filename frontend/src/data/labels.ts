@@ -1,3 +1,5 @@
+import type { DiagnosisStatus } from '../types/models';
+
 /**
  * Conditions the user can pick when correcting a result, per crop.
  * The labels are exactly the keys of the backend's treatments.json (Crop___Condition),
@@ -35,7 +37,13 @@ for (const label of backendLabels) {
 // healthy first, as the most common correction.
 for (const options of Object.values(cropLabels)) options.sort((a, b) => Number(b.condition === 'healthy') - Number(a.condition === 'healthy'));
 
+/** Conditions in the Disease Guide that the photo model was not trained on, so a scan never answers with them. */
+export const guideOnlyLabels: readonly string[] = ['Chilli___Damping_Off', 'Chilli___Whitefly', 'Chilli___Yellowish'];
+
 export const isHealthyLabel = (label: string) => /___healthy$/i.test(label);
 export const labelsFor = (crop: string): LabelOption[] => cropLabels[crop] ?? [{ label: `${crop}___healthy`, condition: 'healthy' }];
 /** Sentence case for every condition, so "healthy", "Leaf Mold" and "Early blight" all read the same way. */
 export const displayCondition = (condition: string) => { const c = condition.trim(); return c ? c.charAt(0).toUpperCase() + c.slice(1).toLowerCase() : c; };
+
+/** What a status is called on screen. An unsure answer asks for a second look instead of sounding like a failure. */
+export const statusLabel: Record<DiagnosisStatus, string> = { Healthy: 'Healthy', Unhealthy: 'Unhealthy', Uncertain: 'To confirm' };

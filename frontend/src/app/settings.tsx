@@ -4,7 +4,7 @@ import { router, useFocusEffect } from 'expo-router';
 import { Button, Choice, Icon, Info, Page, Pill, SectionTitle } from '../components/Ui';
 import { Dialog, useToast } from '../components/Motion';
 import { clearRemindersAndPhotos, clearedData } from '../services/storage/clearAll';
-import { deleteBackup, exportBackup, shareBackupFile, listBackups, pickBackupFileOnWeb, readBackup, restorePhotos, type SavedBackup } from '../services/storage/backup';
+import { deleteBackup, exportBackup, shareBackupFile, listBackups, pickBackupFile, readBackup, restorePhotos, type SavedBackup } from '../services/storage/backup';
 import { syncSlotReminders } from '../services/reminders/local';
 import { formatDateTime, formatWhen } from '../utils/dates';
 import type { LocalData } from '../types/models';
@@ -49,11 +49,11 @@ export default function Settings() {
   };
   const choose = async (item: SavedBackup) => {
     try { const restored = await readBackup(item.id); setRestoreOpen(false); setRestoring({ label: item.createdAt ? formatDateTime(item.createdAt) : item.name, data: restored }); }
-    catch (cause) { toast(cause instanceof Error ? cause.message : t('Could not read the backup'), 'alert-circle'); }
+    catch (cause) { toast(cause instanceof Error ? t(cause.message) : t('Could not read the backup'), 'alert-circle'); }
   };
   const chooseFile = async () => {
-    try { const restored = await pickBackupFileOnWeb(); if (restored) { setRestoreOpen(false); setRestoring({ label: t('the chosen file'), data: restored }); } }
-    catch (cause) { toast(cause instanceof Error ? cause.message : t('Could not read the file'), 'alert-circle'); }
+    try { const restored = await pickBackupFile(); if (restored) { setRestoreOpen(false); setRestoring({ label: t('the chosen file'), data: restored }); } }
+    catch (cause) { toast(cause instanceof Error ? t(cause.message) : t('Could not read the file'), 'alert-circle'); }
   };
   const restore = async () => {
     const target = restoring; setRestoring(null);
@@ -61,7 +61,7 @@ export default function Settings() {
     try {
       // Stop today's reminders, put the backup in place, then set reminders again for the restored schedules.
       await Promise.all(data.plans.map((plan) => plan.schedule?.notificationIds?.length ? syncSlotReminders('', [], false, plan.schedule.notificationIds).catch(() => []) : Promise.resolve([])));
-      const name = (plantId: string) => target.data.plants.find((p) => p.id === plantId)?.name ?? 'Your plant';
+      const name = (plantId: string) => target.data.plants.find((p) => p.id === plantId)?.name ?? t('Your plant');
       const plans = await Promise.all(target.data.plans.map(async (plan) => plan.schedule?.remind
         ? { ...plan, schedule: { ...plan.schedule, notificationIds: await syncSlotReminders(name(plan.plantId), plan.schedule.slots, true, []).catch(() => [] as string[]) } }
         : plan));
@@ -99,25 +99,27 @@ export default function Settings() {
       {latest
         ? <View style={s.status}><Icon name="shield-checkmark" size={18} color={theme.primary} /><Text style={s.statusText}>{t('Last backup {when}', { when: formatWhen(latest.createdAt) })}</Text></View>
         : <View style={s.status}><Icon name="alert-circle" size={18} color={theme.warning} /><Text style={[s.statusText, { color: theme.warning }]}>{t('No backup yet')}</Text></View>}
+      <Text style={[s.meta, { marginBottom: 10 }]}>{t('Saves your plants, scans, plans, notes and photos on this phone. Share the backup file to keep a copy of everything except the photos somewhere else.')}</Text>
       <View style={s.row}>
         <View style={{ flex: 1 }}><Button small label={saving ? t('Saving…') : t('Back up')} icon="cloud-upload-outline" disabled={!hasData || saving} onPress={() => void backup()} /></View>
-        <View style={{ flex: 1 }}><Button small outline label={t('Restore')} icon={restoreOpen ? 'chevron-up' : 'refresh'} disabled={!backups.length && typeof document === 'undefined'} onPress={() => void openRestore()} /></View>
+        <View style={{ flex: 1 }}><Button small outline label={t('Restore')} icon={restoreOpen ? 'chevron-up' : 'refresh'} onPress={() => void openRestore()} /></View>
       </View>
       {restoreOpen ? <View style={s.list}>
-        {backups.length ? backups.map((item, index) => <Pressable key={item.id} accessibilityRole="button" accessibilityLabel={`Restore backup from ${item.createdAt ? formatDateTime(item.createdAt) : item.name}`} onPress={() => void choose(item)} style={({ pressed }) => [s.backupRow, pressed && { opacity: 0.7 }]}>
+        {backups.length ? backups.map((item, index) => <Pressable key={item.id} accessibilityRole="button" accessibilityLabel={t('Restore backup from {when}', { when: item.createdAt ? formatDateTime(item.createdAt) : item.name })} onPress={() => void choose(item)} style={({ pressed }) => [s.backupRow, pressed && { opacity: 0.7 }]}>
           <Icon name="time-outline" size={18} color={theme.primary} />
           <View style={{ flex: 1 }}>
             <View style={s.rowTop}><Text style={s.name}>{item.createdAt ? formatWhen(item.createdAt) : item.name}</Text>{index === 0 ? <Pill label={t('Latest')} /> : null}</View>
             <Text style={s.meta}>{item.summary}</Text>
           </View>
-          <Pressable accessibilityRole="button" accessibilityLabel="Delete this backup" hitSlop={8} onPress={() => setRemoving(item)} style={({ pressed }) => [s.trash, pressed && { opacity: 0.6 }]}><Icon name="trash-outline" size={17} color={theme.danger} /></Pressable>
+          <Pressable accessibilityRole="button" accessibilityLabel={t('Delete this backup')} hitSlop={8} onPress={() => setRemoving(item)} style={({ pressed }) => [s.trash, pressed && { opacity: 0.6 }]}><Icon name="trash-outline" size={17} color={theme.danger} /></Pressable>
         </Pressable>) : <Info>{t('No backups yet.')}</Info>}
-        {typeof document !== 'undefined' ? <Button small outline label={t('Choose a file')} icon="folder-open-outline" onPress={() => void chooseFile()} /> : null}
+        <Button small outline label={t('Choose a file')} icon="folder-open-outline" onPress={() => void chooseFile()} />
       </View> : null}
     </View>
 
     <SectionTitle title={t('Help')} />
     <Button small outline label={t('How it works')} icon="help-circle-outline" onPress={() => router.push({ pathname: '/welcome', params: { replay: '1' } })} />
+    <Button small outline label={t('Terms and privacy')} icon="document-text-outline" onPress={() => router.push('/terms')} />
 
     <SectionTitle title={t('Data')} />
     <Button small outline color={theme.danger} label={t('Clear all data')} icon="trash-outline" disabled={!hasData} onPress={() => setConfirmClear(true)} />

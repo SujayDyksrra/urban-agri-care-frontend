@@ -1,3 +1,4 @@
+import { t } from '../../i18n';
 import { Platform } from 'react-native';
 import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
@@ -35,6 +36,6 @@ export async function exportPlantReport(data: LocalData, plantId: string, plantN
   if (copy.exists) copy.delete();
   copy.create();
   copy.write(base64, { encoding: 'base64' });
-  if (await Sharing.isAvailableAsync()) await Sharing.shareAsync(copy.uri, { mimeType: 'application/pdf', UTI: 'com.adobe.pdf', dialogTitle: `${plantName} progress report` });
+  if (await Sharing.isAvailableAsync()) await Sharing.shareAsync(copy.uri, { mimeType: 'application/pdf', UTI: 'com.adobe.pdf', dialogTitle: t('{plant} progress report', { plant: plantName }) });
   else await Print.printAsync({ uri: copy.uri });
 }

@@ -577,3 +577,230 @@ def test_gallery_answer_is_not_blocked_when_plantnet_names_another_of_our_crops(
     gallery = client.post("/diagnose?source=gallery", files={"file": ("leaf.jpg", jpeg(), "image/jpeg")})
     assert gallery.status_code == 200 and gallery.json()["label"] == "Potato___Early_blight"
     assert post(jpeg()).status_code == 422  # camera photos keep the plant check
+
+
+# --- "Which plant is this?": photo check, known plant, unknown plant (field_head.py) --------------------
+
+import field_head  # noqa: E402
+
+TOMATO = {"is_leaf": True, "common_name": "Tomato", "scientific_name": "Solanum lycopersicum", "confidence": "high", "score": 0.8}
+MANGO = {"is_leaf": True, "common_name": "Mango", "scientific_name": "Mangifera indica", "family": "Anacardiaceae",
+         "confidence": "high", "score": 0.83, "source": "plantnet"}
+NOT_A_PLANT = {"is_leaf": False, "common_name": "", "scientific_name": "", "confidence": "low"}
+
+
+@pytest.fixture(autouse=True)
+def fresh_rate_limits():
+    main._requests.clear()
+
+
+def ask(data=None, **params):
+    return client.post("/diagnose", params=params, files={"file": ("leaf.jpg", data or LEAF.read_bytes(), "image/jpeg")})
+
+
+def upload(path, data=None, **params):
+    return client.post(path, params=params, files={"file": ("leaf.jpg", data or LEAF.read_bytes(), "image/jpeg")})
+
+
+def filtered(change):
+    with Image.open(LEAF) as image:
+        buf = io.BytesIO()
+        change(image.convert("RGB")).save(buf, "JPEG", quality=90)
+    return buf.getvalue()
+
+
+def test_a_known_plant_always_gets_an_answer_for_that_plant():
+    for crop in field_head.CROPS:
+        for source in ("camera", "gallery"):
+            r = ask(crop=crop, source=source)
+            assert r.status_code == 200, r.text
+            body = r.json()
+            assert body["label"].startswith(crop + "___") and 0 <= body["confidence"] <= 1
+            assert all(t["label"].startswith(crop + "___") for t in body["top_predictions"])
+            assert body["heatmap"]
+    tomato = ask(crop="Tomato").json()
+    assert tomato["label"] == "Tomato___Early_blight" and tomato["explanation"]
+    assert ask(crop="Mango").status_code == 422
+
+
+def test_the_wrong_plant_picked_is_not_claimed_with_confidence():
+    # The tomato leaf called rice: an answer, but well under the app's "Uncertain" limit.
+    assert ask(crop="Rice").json()["confidence"] < 0.6
+
+
+def test_the_field_layer_is_ignored_when_it_belongs_to_another_model(monkeypatch):
+    monkeypatch.setattr(field_head, "_heads", None)
+    assert set(field_head._load()) == {"Tomato", "Potato", "Pepper,_bell", "healthy"}
+    monkeypatch.setattr(field_head, "_heads", None)
+    monkeypatch.setattr(field_head, "model_id", lambda: "another model")
+    assert field_head._load() == {}
+    assert ask(crop="Tomato").status_code == 200
+
+
+def test_another_plants_leaf_is_named_even_after_a_wrong_pick_unless_forced(monkeypatch):
+    monkeypatch.setattr(classifier, "looks_like", lambda _: "other_plant_leaf")
+    monkeypatch.setattr(main, "identify_plant", lambda _: MANGO)
+    r = ask(crop="Tomato")
+    assert r.status_code == 422 and r.json()["plant"]["common_name"] == "Mango"
+    assert ask(crop="Tomato", force=True).status_code == 200
+    # Pl@ntNet naming another of our crops never overrides the user's choice.
+    monkeypatch.setattr(main, "identify_plant", lambda _: TOMATO)
+    assert ask(crop="Potato").json()["label"].startswith("Potato___")
+
+
+def test_not_a_leaf_needs_plantnet_to_agree(monkeypatch):
+    monkeypatch.setattr(classifier, "looks_like", lambda _: "not_leaf")
+    monkeypatch.setattr(main, "identify_plant", lambda _: NOT_A_PLANT)
+    assert ask(crop="Tomato").json()["reason"] == "not_leaf"
+    assert "retake" not in ask(crop="Tomato", source="gallery").json()["detail"].lower()
+    assert ask(crop="Tomato", force=True).status_code == 200
+    monkeypatch.setattr(main, "identify_plant", lambda _: TOMATO)  # A real leaf the gate got wrong.
+    assert ask(crop="Tomato").status_code == 200
+
+
+def _unsure(monkeypatch, plant, own=None):
+    monkeypatch.setattr(main, "identify_plant", lambda _: plant)
+    monkeypatch.setattr(main, "answer_or_none", lambda _: own)
+
+
+def test_unknown_plant_uses_plantnet_to_pick_the_plant(monkeypatch):
+    _unsure(monkeypatch, TOMATO)
+    assert ask(crop="unknown").json()["label"].startswith("Tomato___")
+    _unsure(monkeypatch, {**TOMATO, "common_name": "Asian rice", "scientific_name": "Oryza sativa", "confidence": "medium"})
+    assert ask(crop="unknown").json()["label"].startswith("Rice___")
+    _unsure(monkeypatch, MANGO)
+    assert ask(crop="unknown").json()["plant"]["common_name"] == "Mango"
+
+
+def test_unknown_plant_asks_when_nobody_is_sure_and_still_answers_on_request(monkeypatch):
+    _unsure(monkeypatch, None)
+    body = ask(crop="unknown").json()
+    assert body["ask_crop"] is True and body["likely_crops"][0] == "Tomato" and len(body["second_opinion"]) == 2
+    forced = ask(crop="unknown", force=True)
+    assert forced.status_code == 200 and forced.json()["confidence"] <= 0.5
+
+
+def test_plantnet_alone_does_not_settle_tomato_against_potato(monkeypatch):
+    potato = {**TOMATO, "common_name": "Potato", "scientific_name": "Solanum tuberosum", "confidence": "medium"}
+    _unsure(monkeypatch, potato)
+    body = ask(crop="unknown").json()
+    assert body["ask_crop"] is True and body["likely_crops"][:2] == ["Potato", "Tomato"]
+    own = {"label": "Tomato___Early_blight", "confidence": 0.93, "model_version": "t", "details": {"top_predictions": []}}
+    _unsure(monkeypatch, {**potato, "confidence": "high"}, own)
+    assert ask(crop="unknown").json()["label"] == "Tomato___Early_blight"
+
+
+def test_photo_check_names_the_one_thing_to_fix(monkeypatch):
+    from PIL import ImageEnhance, ImageFilter
+
+    assert upload("/photo-check").json()["status"] == "ok"
+    dark = filtered(lambda im: ImageEnhance.Brightness(im).enhance(0.15))
+    blurred = filtered(lambda im: im.filter(ImageFilter.GaussianBlur(6)))
+    for data, problem in ((dark, "too_dark"), (blurred, "blurry")):
+        body = upload("/photo-check", data).json()
+        assert (body["status"], body["problem"]) == ("retake", problem) and body["message"]
+        assert upload("/photo-check", data, source="gallery").json()["status"] == "ok"  # gallery: never a retake
+    monkeypatch.setattr(classifier, "looks_like", lambda _: "not_leaf")
+    monkeypatch.setattr(main, "identify_plant", lambda _: None)
+    assert upload("/photo-check").json()["status"] == "not_leaf"
+
+
+def test_frame_check_never_uses_plantnet(monkeypatch):
+    def boom(_):
+        raise AssertionError("Pl@ntNet was called")
+    monkeypatch.setattr(main, "identify_plant", boom)
+    assert upload("/frame-check").json() == {"status": "ready", "problem": None}
+    assert upload("/frame-check", jpeg((5, 8, 5))).json()["problem"] == "too_dark"
+    monkeypatch.setattr(classifier, "looks_like", lambda _: "not_leaf")
+    assert upload("/frame-check").json()["status"] == "not_leaf"
+
+
+def test_identify_names_any_plant(monkeypatch):
+    monkeypatch.setattr(main, "identify_plant", lambda *_: MANGO)
+    body = upload("/identify").json()
+    assert body["status"] == "named" and body["plant"]["common_name"] == "Mango" and body["supported"] is False
+    monkeypatch.setattr(main, "identify_plant", lambda *_: TOMATO)
+    body = upload("/identify").json()
+    assert body["supported"] is True and body["crop"] == "Tomato" and "label" not in body
+    for plant, status in ((None, "unavailable"), (NOT_A_PLANT, "not_leaf"), ({**MANGO, "common_name": ""}, "unknown")):
+        monkeypatch.setattr(main, "identify_plant", lambda *_, p=plant: p)
+        assert upload("/identify").json()["status"] == status
+
+
+def test_identify_reads_several_photos_as_one_plant(monkeypatch):
+    sent = {}
+
+    class Answer:
+        status_code = 200
+
+        @staticmethod
+        def json():
+            photo = {"url": {"m": "https://bs.plantnet.org/image/m/x"}, "author": "A. Botanist", "license": "cc-by-sa"}
+            return {"results": [{"score": 0.9, "species": {"scientificNameWithoutAuthor": "Mangifera indica", "commonNames": ["Mango"]},
+                                 "images": [photo, {"url": {"m": "http://not-safe"}}, "odd"]}]}
+
+    def fake_post(url, **kwargs):
+        sent.update(kwargs)
+        return Answer()
+
+    monkeypatch.setenv("PLANTNET_API_KEY", "test")
+    monkeypatch.setattr(plant_id.httpx, "post", fake_post)
+    photo = ("leaf.jpg", LEAF.read_bytes(), "image/jpeg")
+    r = client.post("/identify?organ=auto", files=[("file", photo), ("more", photo), ("more", photo)])
+    assert r.status_code == 200, r.text
+    assert len(sent["files"]) == 3 and sent["data"]["organs"] == ["auto"] * 3
+    assert r.json()["plant"]["photos"] == [{"url": "https://bs.plantnet.org/image/m/x", "author": "A. Botanist", "license": "cc-by-sa"}]
+    many = client.post("/identify", files=[("file", photo)] + [("more", photo)] * 7)
+    assert many.status_code == 200 and len(sent["files"]) == plant_id.MAX_IMAGES
+
+
+# --- Server safety ------------------------------------------------------------------------------------------
+
+def test_huge_images_are_refused_and_big_phone_photos_are_shrunk():
+    buf = io.BytesIO()
+    Image.new("1", (13000, 13000)).save(buf, "PNG")
+    r = client.post("/diagnose", files={"file": ("x.png", buf.getvalue(), "image/png")})
+    assert r.status_code == 413 and len(buf.getvalue()) < 1_000_000
+    big = filtered(lambda im: im.resize((6000, 4500)))
+    small = main.checked_photo(big)
+    with Image.open(io.BytesIO(small)) as image:
+        assert max(image.size) == 2048
+    assert main.checked_photo(LEAF.read_bytes()) == LEAF.read_bytes()
+
+
+def test_a_slow_ai_reply_does_not_block_other_requests(monkeypatch):
+    import threading
+    import time
+
+    class Slow:
+        def create(self, **_):
+            time.sleep(1.5)
+            raise RuntimeError("secret internal detail")
+
+    monkeypatch.setattr(main.client.chat, "completions", Slow())
+    with TestClient(main.app) as shared:
+        replies = []
+        worker = threading.Thread(target=lambda: replies.append(shared.post("/ask-ai", json={"disease_name": "Tomato Early blight"})))
+        worker.start()
+        time.sleep(0.3)
+        started = time.monotonic()
+        assert shared.get("/health").status_code == 200 and time.monotonic() - started < 0.8
+        worker.join()
+    assert replies[0].status_code == 503 and "secret" not in replies[0].text
+
+
+def test_ai_care_uses_our_treatment_record():
+    record = TREATMENTS["Tomato___Early_blight"]
+    for name in ("Tomato___Early_blight", "Tomato Early blight", "Tomato Early_blight"):
+        assert record["quick_fixes"][0] in main.care_record(name), name
+    assert main.care_record("something else") == ""
+    assert client.post("/ask-ai", json={"disease_name": "x" * 200_000}).status_code == 422
+
+
+def test_requests_are_limited_per_address():
+    for _ in range(main.RATE_LIMITS["ai"]):
+        client.post("/leaf-chat", json={"label": "Tomato___Early_blight", "question": "Can I eat it?"})
+    r = client.post("/leaf-chat", json={"label": "Tomato___Early_blight", "question": "Can I eat it?"})
+    assert r.status_code == 429
+    other = client.post("/leaf-chat", headers={"X-Forwarded-For": "9.9.9.9"}, json={"label": "Tomato___Early_blight", "question": "Can I eat it?"})
+    assert other.status_code == 200
