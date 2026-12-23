@@ -630,7 +630,7 @@ def test_the_wrong_plant_picked_is_not_claimed_with_confidence():
 
 def test_the_field_layer_is_ignored_when_it_belongs_to_another_model(monkeypatch):
     monkeypatch.setattr(field_head, "_heads", None)
-    assert set(field_head._load()) == {"Tomato", "Potato", "Pepper,_bell", "healthy"}
+    assert set(field_head._load()) == {"Tomato", "Potato", "Pepper,_bell", "healthy", "field"}
     monkeypatch.setattr(field_head, "_heads", None)
     monkeypatch.setattr(field_head, "model_id", lambda: "another model")
     assert field_head._load() == {}

@@ -26,25 +26,29 @@ Without `crop`, `/diagnose` keeps the older strict behaviour described below, fo
 ### Known plant and the field head
 
 With a known plant, three views of the photo are averaged and only that plant's classes are compared. `field_head.npz` then adds
-a disease layer for tomato, potato and bell pepper (weight 0.7) and a healthy-or-not layer for all five plants. Both are logistic
+a disease layer for tomato, potato and bell pepper (weight 0.7) and a healthy-or-not layer for all five plants. A third layer
+judges whether the photo is a field photo; on clean or lab-style photos the disease model's own answer stands. All are logistic
 layers on the model's features, trained by `tools/train_field_head.py`. Retrain them whenever `disease_classifier.tflite`
 changes; for any other model file they are ignored.
 
-First answer right with the plant given, on 3,767 independent field photos from 14 open sources. Each source is judged by layers
-that never saw it. "Before" is the model alone.
+First answer right with the plant given. Real photos: 4,364 from 15 open sources, each source judged by layers that never saw it.
+Clean and phone-style: the project's own test sets, which nothing here was trained on. "Before" is the disease model alone.
 
-| Plant | Right, before | Right, now | Healthy leaves right, before | now | Diseased leaves right, before | now |
+| Photos | Right, before | Right, now | Healthy leaves right, before | now | Diseased leaves right, before | now |
 |---|---|---|---|---|---|---|
-| Tomato | 27.0% | 44.0% | 18.7% | 87.8% | 28.8% | 34.8% |
-| Potato | 61.0% | 74.7% | 94.1% | 94.4% | 24.1% | 52.7% |
-| Bell pepper | 84.1% | 97.4% | 82.8% | 99.0% | 86.5% | 94.2% |
-| Chilli | 53.9% | 64.7% | 42.8% | 78.1% | 61.8% | 55.1% |
-| Rice | 48.3% | 49.7% | 64.6% | 71.2% | 42.0% | 41.4% |
-| All | 43.2% | 54.5% | 58.1% | 84.4% | 36.8% | 41.6% |
+| Tomato, real | 26.5% | 41.8% | 16.0% | 88.7% | 28.4% | 33.2% |
+| Potato, real | 61.0% | 73.3% | 94.1% | 95.9% | 24.1% | 48.1% |
+| Bell pepper, real | 84.1% | 92.7% | 82.8% | 91.9% | 86.5% | 94.2% |
+| Chilli, real | 53.9% | 64.0% | 42.8% | 74.1% | 61.8% | 56.9% |
+| Rice, real | 48.3% | 49.4% | 64.6% | 69.4% | 42.0% | 41.6% |
+| All real photos | 40.7% | 51.5% | 55.4% | 83.5% | 35.2% | 39.4% |
+| Clean test (5,634) | 98.3% | 98.3% | 98.9% | 99.2% | 98.2% | 98.1% |
+| Phone-style test (2,029) | 81.9% | 81.4% | 88.2% | 90.6% | 80.4% | 79.3% |
 
-Limits: 18% of diseased leaves are called healthy (9.5% before), most often on potato (27%), and tomato spider mites and target
-spot are almost never found. Answers with 60% confidence or more are right 73% of the time. The healthy layer's settings
-(`HEALTHY_MIX`) were chosen on these same photos, so expect slightly lower numbers on new ones. Bell pepper has only 151 photos.
+Limits: on real photos about 1 in 6 healthy leaves is still called diseased (rice: 31%), and 13% of diseased leaves are called healthy (8% with
+the model alone), most often on potato (30%). Tomato spider mites and target spot are almost never found. On real photos, answers with 60% confidence or more
+are right 69% of the time. The mixing settings were chosen on these same real photos, so expect slightly lower numbers on new
+ones. Bell pepper has only 151 photos.
 
 Field photos used for training (CC BY 4.0 unless noted). PlantWild and four small sources are used for testing only.
 

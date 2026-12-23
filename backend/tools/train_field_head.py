@@ -1,11 +1,15 @@
-"""Train models/field_head.npz: the extra layer used when the plant is known (field_head.py).
+"""Train models/field_head.npz: the extra layers used when the plant is known (field_head.py).
 
     pip install scikit-learn
-    python tools/train_field_head.py PLANTDOC_DIR PLANTVILLAGE_COLOR_DIR FIELD_VIEWS.npz
+    python tools/train_field_head.py PLANTDOC_DIR PLANTVILLAGE_COLOR_DIR FIELD_VIEWS.npz \\
+        --lab CLEAN_VAL.npz PHONE_STYLE_VAL.npz --test CLEAN_TEST.npz PHONE_STYLE_TEST.npz
 
 PLANTDOC_DIR is a clone of https://github.com/pratikkayal/PlantDoc-Dataset (CC BY 4.0). PLANTVILLAGE_COLOR_DIR is
 raw/color of https://github.com/spMohanty/PlantVillage-Dataset; 40 photos per class are used, so clean photos keep
 working.
+
+CLEAN_VAL.npz and PHONE_STYLE_VAL.npz hold this model's outputs for its own validation photos (feats, classes; the test files
+also probs, names). They keep the layers right on clean photos and teach the "is this a field photo?" layer the difference.
 
 FIELD_VIEWS.npz holds this model's outputs for more field photos: probs [n, 3, classes], features [n, 3, 1280],
 model_labels, source, class_order, model_sha256. The disease layers train on EXTRA_SOURCES and the
@@ -87,6 +91,28 @@ def fit_healthy(base, views, use):
     return (model.coef_[0] * SCALE).astype(np.float32), float(model.intercept_[0])
 
 
+def fit_field(base, views, use):
+    """Is this a real field photo, or a clean or lab-style one?"""
+    from sklearn.linear_model import LogisticRegression
+
+    features = np.concatenate([base["features"], views["features"][use]]).mean(axis=1)
+    is_field = np.concatenate([base["field"], np.ones(use.sum(), bool)])
+    model = LogisticRegression(C=0.1, max_iter=300, class_weight="balanced").fit(features * SCALE, is_field)
+    return (model.coef_[0] * SCALE).astype(np.float32), float(model.intercept_[0])
+
+
+def load_lab(paths, most=4000):
+    """Clean and phone-style validation photos (feats, classes), which the disease model did not train on: at most ``most``."""
+    feats, labels = [], []
+    for path in paths:
+        data = np.load(path, allow_pickle=False)
+        f = data["feats"].astype(np.float32)
+        feats.append(f / np.linalg.norm(f, axis=2, keepdims=True))
+        labels += [classifier.MODEL_TO_TREATMENT_LABEL[str(n)] for n in data["classes"]]
+    pick = np.random.default_rng(0).permutation(len(labels))[:most]
+    return np.concatenate(feats)[pick], np.array(labels)[pick]
+
+
 def load_views(path, names):
     """The model's outputs for field photos, with classes in this app's order and labels in this app's names."""
     data = np.load(path, allow_pickle=False)
@@ -116,28 +142,49 @@ def fit_crop(crop, base, views, use):
     return fit(*(np.concatenate([base[k][mine], views[k][extra]]) for k in ("features", "labels", "field")))
 
 
+def report(name, answers, truth, mine):
+    """Prints how often the first answer is right, and what the app says outright: healthy, a disease, or "To confirm"."""
+    label, sure = np.array([a[0] for a in answers]), np.array([a[1] for a in answers]) >= 0.6
+    right = label == truth
+    healthy, well = (np.array([x.endswith("___healthy") for x in y]) for y in (label, truth))
+    print(f"  {name}: right {right[mine].mean():.1%}, healthy {right[mine & well].mean():.1%}, disease {right[mine & ~well].mean():.1%} | "
+          f"healthy leaf stated healthy {(healthy & sure)[mine & well].mean():.1%}, to confirm {(~sure)[mine & well].mean():.1%}, "
+          f"diseased {(~healthy & sure)[mine & well].mean():.1%} | sick leaf stated healthy {(healthy & sure)[mine & ~well].mean():.1%}, "
+          f"to confirm {(~sure)[mine & ~well].mean():.1%} | stated answers right {right[mine & sure].mean():.1%}")
+
+
+def test_lab(path, heads, names):
+    """The same report for a labelled set of clean or phone-style photos that nothing here was trained on."""
+    data = np.load(path, allow_pickle=False)
+    ours = [classifier.MODEL_TO_TREATMENT_LABEL[str(n)] for n in data["names"]]
+    truth = np.array([classifier.MODEL_TO_TREATMENT_LABEL[str(n)] for n in data["classes"]])
+    probs = data["probs"][:, :, [ours.index(n) for n in names]]
+    print(Path(path).name, len(truth), "photos")
+    for name, used in (("model alone", {}), ("with layers", heads)):
+        field_head._heads = used
+        report(name, [field_head.rank(p, f, names, [c])[0] for p, f, c in zip(probs, data["feats"], crop_of(truth))],
+               truth, np.ones(len(truth), bool))
+
+
 def test_heads(views, base, names):
     """First answers right on every field photo, plant known. Photos from a source are judged by layers trained without it."""
     plain, mixed = [np.empty(len(views["labels"]), dtype=object) for _ in range(2)]
     for source in np.unique(views["source"]):
         here = views["source"] == source
-        heads = {"healthy": fit_healthy(base, views, ~here & np.isin(views["source"], HEALTHY_SOURCES))}
+        heads = {"healthy": fit_healthy(base, views, ~here & np.isin(views["source"], HEALTHY_SOURCES)),
+                 "field": fit_field(base, views, ~here & np.isin(views["source"], HEALTHY_SOURCES))}
         for crop in np.intersect1d(field_head.FIELD_CROPS, views["crops"][here]):
             heads[crop] = fit_crop(crop, base, views, ~here)
         for used, answers in (({}, plain), (heads, mixed)):
             field_head._heads = used
             for i in np.nonzero(here)[0]:
                 answers[i] = field_head.rank(views["probs"][i], views["features"][i], names, [views["crops"][i]])[0]
-    truth, healthy = views["labels"], np.array([label.endswith("___healthy") for label in views["labels"]])
+    truth = views["labels"]
     for crop in (*field_head.CROPS, "All"):
         mine = np.ones(len(truth), bool) if crop == "All" else views["crops"] == crop
         print(crop, mine.sum(), "photos")
         for name, answers in (("model alone", plain), ("with layers", mixed)):
-            label = np.array([a[0] for a in answers])
-            right, sure = label == truth, np.array([a[1] for a in answers]) >= 0.6
-            missed = np.array([x.endswith("___healthy") for x in label])
-            print(f"  {name}: right {right[mine].mean():.1%}, healthy {right[mine & healthy].mean():.1%}, disease {right[mine & ~healthy].mean():.1%}, "
-                  f"sick called healthy {missed[mine & ~healthy].mean():.1%}, 60% sure {sure[mine].mean():.1%} (right {right[mine & sure].mean():.1%})")
+            report(name, answers, truth, mine)
     return plain, mixed
 
 
@@ -146,6 +193,8 @@ def main():
     ap.add_argument("plantdoc", type=Path)
     ap.add_argument("plantvillage", type=Path)
     ap.add_argument("views", type=Path)
+    ap.add_argument("--lab", type=Path, nargs="+", required=True, help="clean and phone-style validation photos (.npz)")
+    ap.add_argument("--test", type=Path, nargs="*", default=[], help="clean and phone-style test photos (.npz)")
     args = ap.parse_args()
 
     names = [classifier.MODEL_TO_TREATMENT_LABEL[n] for n in classifier._load_models()["disease_names"]]
@@ -158,14 +207,21 @@ def main():
         feats.append(f / np.linalg.norm(f, axis=1, keepdims=True))
         labels.append(label)
         field.append(is_field)
-    base = {"features": np.array(feats), "labels": np.array(labels), "field": np.array(field), "crops": crop_of(labels)}
+    lab_feats, lab_labels = load_lab(args.lab)
+    labels = np.concatenate([labels, lab_labels])
+    base = {"features": np.concatenate([feats, lab_feats]), "labels": labels, "crops": crop_of(labels),
+            "field": np.concatenate([field, np.zeros(len(lab_labels), bool)])}
     test_heads(views, base, names)
 
     everything = np.ones(len(views["labels"]), bool)
     out = {"model_id": np.array(field_head.model_id())}
     out["healthy|w"], out["healthy|b"] = fit_healthy(base, views, np.isin(views["source"], HEALTHY_SOURCES))
+    out["field|w"], out["field|b"] = fit_field(base, views, np.isin(views["source"], HEALTHY_SOURCES))
     for crop in field_head.FIELD_CROPS:
         out[f"{crop}|w"], out[f"{crop}|b"], out[f"{crop}|labels"] = fit_crop(crop, base, views, everything)
+    heads = {crop: (out[f"{crop}|w"], out[f"{crop}|b"], out[f"{crop}|labels"]) for crop in field_head.FIELD_CROPS}
+    for path in args.test:
+        test_lab(path, heads | {name: (out[f"{name}|w"], out[f"{name}|b"]) for name in ("healthy", "field")}, names)
     np.savez_compressed(field_head.FIELD_HEAD_FILE, **out)
     print("wrote", field_head.FIELD_HEAD_FILE)
 

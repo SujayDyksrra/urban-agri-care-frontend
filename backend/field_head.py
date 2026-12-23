@@ -8,9 +8,9 @@ diseases are compared, which removes that whole kind of mistake.
 
 * A disease layer each for tomato, potato and bell pepper. (For chilli and rice it did not help on unseen sources.)
 * One healthy layer for all five plants, so that a healthy leaf is rarely called diseased.
+* One "is this a field photo?" layer. On clean or lab-style photos the disease model's own answer stands.
 
-First answer right on 3,767 independent field photos, plant known, each source judged by layers that never saw it:
-43.2% with the model alone, 54.5% with the layers; healthy leaves 58% -> 84%. See README.md for each plant.
+README.md has the results for each plant, on photos and places the layers never saw.
 """
 
 import hashlib
@@ -28,6 +28,8 @@ CROPS = ("Chilli", "Pepper,_bell", "Potato", "Rice", "Tomato")
 # Plants the field layer helps on independent field photos. Chilli and rice use the disease model alone.
 FIELD_CROPS = ("Pepper,_bell", "Potato", "Tomato")
 
+# How many times likelier a field photo is than a lab photo in real use: users photograph plants, not lab samples.
+FIELD_ODDS = 4.0
 # The healthy layer, per plant: its share next to the scores above, and how many times likelier than disease a healthy
 # leaf is taken to be. Set so healthy leaves are rarely called diseased (see backend/README.md for what that costs).
 HEALTHY_MIX = {"Potato": (0.5, 3.0)}
@@ -43,7 +45,7 @@ def model_id():
 
 
 def _load():
-    """{crop: (weights, bias, labels)}, plus {"healthy": (weights, bias)}; empty when the file is missing or belongs to
+    """{crop: (weights, bias, labels)}, plus "healthy" and "field": (weights, bias); empty when the file is missing or belongs to
     another disease model (then the disease model answers alone)."""
     global _heads
     if _heads is None:
@@ -53,8 +55,9 @@ def _load():
                 if FIELD_HEAD_FILE.exists():
                     with np.load(FIELD_HEAD_FILE) as data:
                         fits = str(data["model_id"]) == model_id()
-                        if fits and "healthy|w" in data:
-                            heads["healthy"] = (data["healthy|w"], float(data["healthy|b"]))
+                        for name in ("healthy", "field"):
+                            if fits and f"{name}|w" in data:
+                                heads[name] = (data[f"{name}|w"], float(data[f"{name}|b"]))
                         for crop in FIELD_CROPS:
                             if fits and f"{crop}|w" in data:
                                 heads[crop] = (data[f"{crop}|w"], data[f"{crop}|b"], [str(x) for x in data[f"{crop}|labels"]])
@@ -67,6 +70,11 @@ def _softmax(x):
     return e / e.sum(axis=-1, keepdims=True)
 
 
+def _yes(layer, features):
+    """A yes-or-no layer's answer (0 to 1) for a photo: the average of its views' features."""
+    return 1.0 / (1.0 + np.exp(-float(features.mean(axis=0) @ layer[0] + layer[1])))
+
+
 def _weigh_healthy(scores, features, labels, crops):
     """Asks the healthy layer "healthy or not?" and moves the scores towards its answer; the order of the diseases stays."""
     layer = _load().get("healthy")
@@ -75,8 +83,7 @@ def _weigh_healthy(scores, features, labels, crops):
         return scores
     share, odds = HEALTHY_MIX.get(crops[0], HEALTHY_MIX_OTHERS) if len(crops) == 1 else HEALTHY_MIX_OTHERS
     total = scores.sum()
-    said = 1.0 / (1.0 + np.exp(-float(features.mean(axis=0) @ layer[0] + layer[1])))
-    p = (1.0 - share) * scores[healthy].sum() / total + share * said
+    p = (1.0 - share) * scores[healthy].sum() / total + share * _yes(layer, features)
     p = odds * p / (odds * p + 1.0 - p)
     return total * np.where(healthy, p * scores / scores[healthy].sum(), (1.0 - p) * scores / scores[~healthy].sum())
 
@@ -93,21 +100,27 @@ def rank(probs, features, labels, crops):
     mass = float(mean[keep].sum())
     scores = np.where(keep, mean, 0.0) / max(mass, 1e-9)
 
-    head = _load().get(crops[0]) if len(crops) == 1 else None
-    f = None
+    # Be less sure when the model itself saw another plant (it was right far less often then).
+    alone = scores * np.sqrt(mass)
+
     if features is not None:
         f = np.asarray(features, dtype=np.float64)
         f = f / (np.linalg.norm(f, axis=1, keepdims=True) + 1e-12)
-    if head is not None and f is not None:
-        weights, bias, head_labels = head
-        field = _softmax(f @ weights.T + bias).mean(axis=0)
-        scores = scores * (1.0 - FIELD_WEIGHT)
-        for label, p in zip(head_labels, field):
-            scores[labels.index(label)] += FIELD_WEIGHT * float(p)
+        head = _load().get(crops[0]) if len(crops) == 1 else None
+        if head is not None:
+            weights, bias, head_labels = head
+            layered = scores * (1.0 - FIELD_WEIGHT)
+            for label, p in zip(head_labels, _softmax(f @ weights.T + bias).mean(axis=0)):
+                layered[labels.index(label)] += FIELD_WEIGHT * float(p)
+        else:
+            layered = alone
+        layered = _weigh_healthy(layered, f, labels, crops)
+        # The layers are for field photos. On a clean, lab-style photo the model's own answer stands.
+        field = _yes(_load()["field"], f) if "field" in _load() else 0.0
+        field = FIELD_ODDS * field / (FIELD_ODDS * field + 1.0 - field)
+        scores = field * layered + (1.0 - field) * alone
     else:
-        # No field layer: be less sure when the model itself saw another plant (it was right far less often then).
-        scores = scores * np.sqrt(mass)
+        scores = alone
 
-    scores = _weigh_healthy(scores, f, labels, crops)
     order = [i for i in np.argsort(scores)[::-1] if keep[i]]
     return [(labels[i], round(float(min(max(scores[i], 0.0), 1.0)), 4)) for i in order]
